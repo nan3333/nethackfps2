@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+    <meta name="theme-color" content="#100e0d" />
+    <title>NetHack FPS II · The Hollow Crown</title>
+    <link rel="icon" href="./sigil.svg" />
+  </head>
+  <body>
+    <canvas id="world" aria-label="First person dungeon"></canvas>
+    <div id="shade"></div>
+    <div id="blood"></div>
+    <div id="hud"></div>
+    <div id="notices" aria-live="polite"></div>
+    <dialog id="panel"></dialog>
+    <script type="module" id="game-entry">
+      if (location.protocol === 'file:') {
+        location.replace('./play/NetHack FPS II.html')
+      } else {
+        import('./src/main.js')
+      }
+    </script>
+  </body>
+</html>

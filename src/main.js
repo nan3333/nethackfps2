@@ -1,0 +1,658 @@
+import { stageCombat } from './combatTiming.js'
+import { roll } from './scroll.js'
+import './style.css'
+import { ironwork } from './ironwork.js'
+import { Game, items } from './game.js'
+import { View, stepMs } from './view.js'
+import { bindHint, confirmTrade, cycleClass, updateMode, hud, notify, panel, show, updateAim } from './ui.js'
+import { enable, sound } from './audio.js'
+import { hearing, playMovement, positions, soundscape } from './soundscape.js'
+import { rank } from './scores.js'
+import { ropeAt } from './shaft.js'
+ironwork()
+const canvas = document.querySelector('#world')
+const view = new View(canvas)
+const ambience = soundscape()
+const saveKey = 'hollow-crown.run.1'
+const scoreKey = 'hollow-crown.scores.1'
+const backdrop = new Game(23)
+let onTitle = true,
+  canResume = false,
+  scores = []
+const mouseKey = 'hollow-crown.mouse.1'
+const mouse = { left: 0, right: 1, speed: 100, thirdPerson: false, zoom: 1 }
+let mouseMode = 'free'
+let resumeLook = false
+let pendingGame
+let game = new Game(),
+  muted = false,
+  screen = '',
+  selected = 0,
+  first = true,
+  ready = 0,
+  dirty = true,
+  storageWarned = false
+try {
+  const data = JSON.parse(localStorage.getItem(saveKey))
+  if (data?.levels?.[data.depth] && !data.end) {
+    game.restore(data)
+    canResume = true
+  }
+  const history = JSON.parse(localStorage.getItem(scoreKey))
+  if (Array.isArray(history)) scores = history.slice(0, 10)
+  muted = localStorage.getItem('hollow-crown.mute') === '1'
+  const prefs = JSON.parse(localStorage.getItem(mouseKey))
+  for (const key of ['left', 'right']) {
+    if ([0, 1, 2, 3, 4].includes(prefs?.[key])) mouse[key] = prefs[key]
+  }
+  mouse.thirdPerson = prefs?.thirdPerson === true
+  if ([1, 2, 3].includes(prefs?.zoom)) mouse.zoom = prefs.zoom
+  if (Number.isInteger(prefs?.speed) && prefs.speed >= 25 && prefs.speed <= 250) mouse.speed = prefs.speed
+} catch {
+  notify('Local save unavailable')
+}
+const keys = new Set()
+let buffered,
+  mouseReady = 0
+function save() {
+  if (onTitle) return
+  game.s.yaw = view.yaw
+  try {
+    localStorage.setItem(saveKey, JSON.stringify(game.s))
+  } catch {
+    if (!storageWarned) notify('Run could not be saved')
+    storageWarned = true
+  }
+}
+function refresh(events = []) {
+  view.sync(game, events)
+  hud(game)
+  dirty = true
+}
+function menu(t = '', i = 0) {
+  if (view.trip || view.opening) return
+  if (t !== 'prologue') pendingGame = null
+  if (t === 'welcome') {
+    if (!onTitle) save()
+    onTitle = true
+    document.body.classList.add('at-title')
+    document.querySelector('#notices').replaceChildren()
+    view.sync(backdrop)
+  }
+  if (onTitle && !['new', 'controls', 'scores', 'prologue'].includes(t)) t = 'welcome'
+  else if (!onTitle && game.s.end && !['new', 'scores', 'prologue'].includes(t)) t = 'end'
+  const paperWasOpen = !!screen && !['welcome', 'new'].includes(screen)
+  if (!screen && t) {
+    resumeLook = mouseMode !== 'free'
+    releaseMouse()
+  }
+  if (screen && !t) mouseReady = performance.now() + 180
+  drag = null
+  screen = t
+  selected = i
+  keys.clear()
+  buffered = null
+  if (!t) {
+    const visible = panel.open
+    panel.close()
+    if (visible && paperWasOpen) roll(panel, false)
+    dirty = true
+    if (resumeLook) captureMouse()
+    resumeLook = false
+    return
+  }
+  const display = () =>
+    show(pendingGame ?? game, t, view.yaw, selected, muted, mouse, { onTitle, canResume, scores })
+  if (t === 'welcome' && paperWasOpen) return roll(panel, false, display)
+  panel.inert = false
+  display()
+  if (!['welcome', 'new'].includes(t) && !paperWasOpen) roll(panel, true)
+}
+function startPlaying() {
+  onTitle = false
+  canResume = true
+  document.body.classList.remove('at-title')
+  document.querySelector('#notices').replaceChildren()
+  view.pitch = -0.025
+  first = true
+  ready = 0
+  refresh()
+  menu()
+  save()
+  nextCall = performance.now() + 3100
+  sound({ type: 'start' })
+  if (matchMedia('(pointer:fine)').matches) captureMouse()
+}
+panel.addEventListener('input', (ev) => {
+  if (ev.target.name === 'difficulty') return updateMode()
+  if (ev.target.id === 'magic-choice') return bindSlot(1, ev.target.value)
+  const key = ev.target.dataset.mouse
+  if (!key) return
+  mouse[key] = Number(ev.target.value)
+  if (key === 'speed') panel.querySelector('output').value = mouse.speed + '%'
+  saveControls()
+})
+function saveControls() {
+  try {
+    localStorage.setItem(mouseKey, JSON.stringify(mouse))
+  } catch {
+    notify('Control settings apply to this session only')
+  }
+}
+view.zoomStep = mouse.thirdPerson ? mouse.zoom : 0
+function setView(step) {
+  if (step === view.zoomStep) return
+  if (!step) view.orbit.reset()
+  const thirdPerson = step > 0
+  const changed = mouse.thirdPerson !== thirdPerson
+  view.zoomStep = step
+  mouse.thirdPerson = thirdPerson
+  if (step) mouse.zoom = step
+  saveControls()
+  if (screen) menu(screen, selected)
+  else if (changed) notify(mouse.thirdPerson ? 'Third person' : 'First person')
+}
+function toggleView() {
+  setView(mouse.thirdPerson ? 0 : mouse.zoom)
+}
+function action(type, arg) {
+  const dressing =
+    screen === 'character' &&
+    type === 'use' &&
+    ['hand', 'body', 'neck', 'ring'].includes(items[arg?.kind]?.[1])
+  if (
+    view.trip ||
+    view.opening ||
+    onTitle ||
+    (screen && !dressing && !(screen === 'shop' && type === 'trade'))
+  )
+    return
+  if (performance.now() < ready && !screen) {
+    if (type === 'jump' || ready - performance.now() < 155) buffered = [type, arg]
+    return
+  }
+  buffered = null
+  // Delay the entire turn until the lid opens. An interrupted save still has a closed chest.
+  if (type === 'interact' && !arg) {
+    const o = game.nearby(view.yaw)
+    if (o?.kind === 'chest') {
+      keys.clear()
+      document.querySelector('#prompt').replaceChildren()
+      view.openChest(o)
+      sound({ type: 'open', kind: 'chest' })
+      return
+    }
+  }
+  const before = muted ? null : positions(game)
+  const events = game.act(type, arg, view.yaw)
+  stageCombat(events)
+  first = false
+  dirty = true
+  let delay = type === 'step' ? stepMs : 275
+  if (type === 'jump') delay = 520
+  if (events.some((e) => e.type === 'swing')) delay = 347
+  if (events.some((e) => e.type === 'pickup')) delay = 480
+  if (events.some((e) => e.action === 'drink')) delay = 1040
+  if (events.some((e) => e.action === 'eat')) delay = 790
+  if (events.some((e) => e.type === 'cast')) delay = 410
+  if (!events.length && type === 'step') {
+    ready = performance.now() + 70
+    return
+  }
+  ready = performance.now() + delay
+  const shop = events.find((e) => e.type === 'shop')
+  if (shop) {
+    menu('shop')
+    return
+  }
+  const travel = events.find((e) => e.type === 'travel')
+  if (travel) {
+    keys.clear()
+    view.climb(game, travel)
+    document.body.classList.add('climbing')
+    travel.rope = ropeAt(game.s.depth, !travel.ascending)
+  }
+  for (const e of events) {
+    if (!muted) sound(e, e.m ? hearing(game, view, e.m) : undefined)
+    if (e.m) nextCall = performance.now() + 4100
+    if (e.type === 'text') notify(e.msg)
+    if (e.type === 'hurt')
+      document
+        .querySelector('#blood')
+        .animate([{ opacity: 1 }, { opacity: 0 }], { duration: 550, delay: (e.delay ?? 0) * 1000 })
+  }
+  if (before && !travel && !game.s.end) playMovement(game, view, before, events)
+  if (!travel) refresh(events)
+  save()
+  if (game.s.end) {
+    canResume = false
+    scores = rank(scores, game.s)
+    try {
+      localStorage.setItem(scoreKey, JSON.stringify(scores))
+    } catch {
+      notify('Score saved for this session only')
+    }
+    menu('end')
+  } else if (events.some((e) => e.type === 'crowned')) menu('crown')
+  else if (events.some((e) => e.type === 'recruited')) menu('hound')
+  else if (dressing) {
+    if (events.some((e) => e.type === 'hurt')) return menu()
+    menu('character', game.s.pack.indexOf(arg))
+    const hint = panel.querySelector('#belt-hint')
+    hint.textContent =
+      events.find((e) => e.type === 'text')?.msg ||
+      (arg.on ? 'Equipped ' : 'Removed ') + items[arg.kind][0] + ' · One turn'
+    panel.querySelector('.page-content').scrollTop = 0
+  }
+}
+// Numeric selections are backpack indices. Spells keep their own kind as the selection.
+function selectedKind(index) {
+  return game.spells.includes(index) ? index : game.s.pack[index]?.kind
+}
+function bindSlot(slot, kind, index = selected) {
+  const item = game.s.pack[index]
+  const hint = panel.querySelector('#belt-hint')
+  if (slot === 0) {
+    if (items[item?.kind]?.[1] !== 'hand') return (hint.textContent = 'Only weapons fit slot 1.')
+    if (item.on) return (hint.textContent = 'Already equipped.')
+    return action('use', item)
+  }
+  if (slot === null) delete game.s.shortcuts
+  else if (!game.assign(slot, kind))
+    return (hint.textContent = 'Choose a consumable or a spell for slots 2–5.')
+  save()
+  hud(game)
+  dirty = true
+  menu('character', index)
+  panel.querySelector('#belt-hint').textContent =
+    slot === null ? 'Default shortcuts restored.' : 'Slot ' + (slot + 1) + ' · ' + items[kind][0]
+}
+let dragging
+function endDrag() {
+  dragging = null
+  panel.querySelectorAll('.drop-target').forEach((b) => b.classList.remove('drop-target'))
+}
+panel.addEventListener('dragstart', (e) => {
+  const cell = e.target.closest('.grid button[draggable=true], .spellbook button[draggable=true]')
+  if (!cell) return
+  const index = cell.dataset.spell ?? Number(cell.dataset.do.slice(4))
+  const kind = selectedKind(index)
+  if (!kind) return
+  dragging = { kind, index }
+  e.dataTransfer.effectAllowed = 'copy'
+  e.dataTransfer.setData('text/plain', items[kind][0])
+  const weapon = items[dragging.kind][1] === 'hand'
+  panel.querySelector('#belt-hint').textContent = weapon
+    ? 'Drop on 1 to equip · One turn'
+    : 'Drop on 2–5 to assign · Free'
+})
+function dropSlot(e) {
+  const slot = e.target.closest('.belt-editor .slot')
+  if (!slot || !dragging || screen !== 'character') return
+  const i = Number(slot.dataset.do.slice(4))
+  if ((items[dragging.kind][1] === 'hand') !== (i === 0)) return
+  e.preventDefault()
+  return slot
+}
+panel.addEventListener('dragover', (e) => {
+  const slot = dropSlot(e)
+  if (!slot) return
+  e.dataTransfer.dropEffect = 'copy'
+  slot.classList.add('drop-target')
+})
+panel.addEventListener('dragleave', (e) => e.target.closest('.slot')?.classList.remove('drop-target'))
+panel.addEventListener('dragend', () => {
+  if (dragging) {
+    const hint = panel.querySelector('#belt-hint')
+    if (hint) hint.textContent = bindHint
+  }
+  endDrag()
+})
+panel.addEventListener('drop', (e) => {
+  const slot = dropSlot(e)
+  if (!slot) return
+  const { kind, index } = dragging
+  endDrag()
+  if (kind === selectedKind(index)) bindSlot(Number(slot.dataset.do.slice(4)), kind, index)
+})
+function hot(i) {
+  if (screen || view.trip) return
+  if (i === 0) return action('swing')
+  action('quick', i)
+}
+function look(x, z = 0) {
+  if (view.trip || view.opening) return
+  view.yaw += x
+  view.pitch = Math.max(-1.24, Math.min(1.12, view.pitch - z))
+  dirty = true
+}
+function activate(cmd) {
+  if (view.trip || view.opening) return
+  if (cmd === 'view') return toggleView()
+  if (cmd === 'play') {
+    if (canResume) return startPlaying()
+    pendingGame = new Game()
+    return menu('prologue')
+  }
+  if (cmd === 'descend' && screen === 'prologue' && pendingGame) {
+    game = pendingGame
+    return startPlaying()
+  }
+  if (cmd.startsWith('pet-') && screen === 'character') {
+    const order = cmd.slice(4)
+    if (order === 'carry' || order === 'release') {
+      ready = 0
+      menu()
+      action('hound', order)
+    } else {
+      game.act('hound', order)
+      view.sync(game)
+      save()
+      menu('character', selected)
+    }
+    return
+  }
+  if (screen === 'character') {
+    if (cmd.startsWith('spell-')) return menu('character', cmd.slice(6))
+    if (cmd === 'reset-belt') return bindSlot(null)
+    if (cmd === 'ready-magic') return bindSlot(1, game.s.pack[selected].kind)
+    if (cmd.startsWith('bind')) return bindSlot(Number(cmd.slice(4)), selectedKind(selected))
+  }
+  if (cmd.startsWith('item')) return menu('character', +cmd.slice(4))
+  if (cmd.startsWith('quick')) return hot(+cmd.slice(5))
+  if (screen === 'new' && (cmd === 'next' || cmd === 'previous')) return cycleClass(cmd === 'next' ? 1 : -1)
+  if (screen === 'new' && cmd.startsWith('start-')) {
+    document.querySelector('#notices').replaceChildren()
+    const name = panel.querySelector('#hero').value.trim().slice(0, 16) || 'Aldric'
+    const seed = panel.querySelector('#seed').value.trim()
+    pendingGame = new Game(
+      (/^\d+$/.test(seed) ? Number(seed) : Date.now()) >>> 0,
+      cmd.slice(6),
+      name,
+      panel.querySelector('[name=difficulty]:checked').value
+    )
+    return menu('prologue')
+  }
+  if (screen === 'shop') {
+    if (cmd === 'wares' || cmd === 'barter') return menu('shop', Number(cmd === 'barter'))
+    if (cmd.startsWith('buy-') || cmd.startsWith('sell-')) {
+      confirmTrade(game, cmd, (trade, sell) => {
+        const prev = game.s.turn,
+          scroll = panel.querySelector('.paper').scrollTop
+        action('trade', trade)
+        if (game.s.end) return
+        const merchant = game.nearby(view.yaw)
+        if (merchant?.kind !== 'merchant') return menu()
+        menu('shop', Number(sell))
+        panel.querySelector('.receipt').textContent =
+          prev === game.s.turn
+            ? sell
+              ? 'Cannot sell that item.'
+              : 'Not enough gold.'
+            : game.s.log.find((line) => line.startsWith(sell ? 'Sold ' : 'Bought '))
+        panel.querySelector('.paper').scrollTop = scroll
+      })
+      return
+    }
+  }
+  if (cmd === 'audio') {
+    muted = !muted
+    enable(muted)
+    try {
+      localStorage.setItem('hollow-crown.mute', muted ? '1' : '0')
+    } catch {}
+    return menu('menu')
+  }
+  if (cmd === 'use' || cmd === 'drop') {
+    const item = game.s.pack[selected]
+    if (cmd === 'use' && ['hand', 'body', 'neck', 'ring'].includes(items[item.kind][1]))
+      return action(cmd, item)
+    ready = 0
+    menu()
+    action(cmd, item)
+    return
+  }
+  if (cmd === 'left' || cmd === 'right') return look(((cmd === 'left' ? -1 : 1) * Math.PI) / 4)
+  if (cmd === 'forward' || cmd === 'back') return action('step', view.yaw + (cmd === 'back' ? Math.PI : 0))
+  if (cmd === 'interact' || cmd === 'swing') return action(cmd)
+  menu(cmd === 'close' ? '' : cmd)
+}
+document.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button')
+  if (btn?.dataset.do && (screen ? panel.contains(btn) : !panel.contains(btn))) {
+    ev.stopPropagation()
+    enable(muted)
+    activate(btn.dataset.do)
+  }
+})
+panel.addEventListener('cancel', (ev) => {
+  ev.preventDefault()
+  menu()
+})
+// A browser Back gesture may dismiss a dialog even if cancel was prevented.
+panel.addEventListener('close', () => {
+  if (!panel.open && screen) menu()
+})
+const shortcuts = {
+  i: 'character',
+  c: 'character',
+  m: 'map',
+  j: 'journal',
+  p: 'menu',
+  h: 'controls',
+  '?': 'controls',
+  Escape: 'menu',
+  Tab: 'character',
+}
+const moves = 'wasd'
+function move() {
+  const x = +keys.has('d') - keys.has('a'),
+    z = +keys.has('w') - keys.has('s')
+  if (x || z) action('step', view.yaw + Math.atan2(x, z))
+}
+addEventListener('keydown', (ev) => {
+  if (panel.querySelector('.deal[open]')) return
+  if (ev.key === 'Escape' && screen) {
+    ev.preventDefault()
+    if (!ev.repeat && screen !== 'welcome') menu()
+    return
+  }
+  if (
+    ev.altKey ||
+    ev.ctrlKey ||
+    ev.metaKey ||
+    ev.target.id === 'hero' ||
+    ev.target.id === 'seed' ||
+    ev.target.name === 'difficulty'
+  )
+    return
+  const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key
+  if ((k === 'Tab' && !screen) || (k === ' ' && !screen) || (k.startsWith('Arrow') && !screen))
+    ev.preventDefault()
+  if (ev.repeat) return
+  enable(muted)
+  if (k === 'Escape' && mouseMode !== 'free') return releaseMouse()
+  if (view.trip || view.opening) return
+  if (screen === 'prologue' || (k === 'Tab' && screen)) return
+  if (screen === 'new' && (k === 'ArrowLeft' || k === 'ArrowRight')) {
+    ev.preventDefault()
+    return cycleClass(k === 'ArrowLeft' ? -1 : 1)
+  }
+  if (shortcuts[k]) return menu(screen === shortcuts[k] ? '' : shortcuts[k])
+  if (screen) return
+  if (k === 'v') return toggleView()
+  keys.add(k)
+  if (moves.includes(k)) move()
+  if ('12345'.includes(k)) hot(+k - 1)
+  if (k === ' ') action('jump')
+  if (k === 'e') action('interact')
+  if (k === 'f') action('cast', 'bolt')
+  if (k === 'r') action('search')
+  if (k === '.') action('wait')
+})
+addEventListener('keyup', (ev) => keys.delete(ev.key.length === 1 ? ev.key.toLowerCase() : ev.key))
+addEventListener('blur', () => {
+  keys.clear()
+  buffered = null
+  releaseMouse()
+  save()
+})
+addEventListener('pagehide', save)
+addEventListener('resize', () => {
+  view.resize()
+  dirty = true
+})
+canvas.addEventListener('contextmenu', (ev) => ev.preventDefault())
+function releaseMouse() {
+  view.orbit.reset()
+  if (mouseMode === 'free') return
+  mouseMode = 'free'
+  first = true
+  dirty = true
+  keys.clear()
+  buffered = null
+  if (document.pointerLockElement === canvas) document.exitPointerLock()
+}
+function fallbackLook() {
+  if (mouseMode !== 'pending' || screen) return
+  mouseMode = 'fallback'
+  notify('Mouse look limited to this window · Esc releases')
+}
+function captureMouse() {
+  if (screen || mouseMode !== 'free') return
+  mouseMode = 'pending'
+  first = false
+  dirty = true
+  if (!canvas.requestPointerLock) return fallbackLook()
+  try {
+    canvas.requestPointerLock()?.catch(fallbackLook)
+  } catch {
+    fallbackLook()
+  }
+}
+document.addEventListener('pointerlockerror', fallbackLook)
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement === canvas) {
+    if (screen || mouseMode === 'free') return document.exitPointerLock()
+    mouseMode = 'locked'
+  } else if (mouseMode === 'locked') {
+    releaseMouse()
+  }
+})
+// Accumulate small trackpad deltas. Keep each physical notch to a single stop.
+let wheelDelta = 0,
+  wheelTime = -Infinity
+addEventListener(
+  'wheel',
+  (ev) => {
+    if (
+      screen ||
+      panel.open ||
+      onTitle ||
+      view.trip ||
+      view.opening ||
+      ev.ctrlKey ||
+      ev.metaKey ||
+      !ev.deltaY
+    )
+      return
+    ev.preventDefault()
+    if (ev.timeStamp - wheelTime > 180 || wheelDelta * ev.deltaY < 0) wheelDelta = 0
+    wheelTime = ev.timeStamp
+    wheelDelta += ev.deltaY * (ev.deltaMode === 1 ? 40 : ev.deltaMode === 2 ? innerHeight : 1)
+    if (Math.abs(wheelDelta) < 35) return
+    setView(Math.max(0, Math.min(3, view.zoomStep + Math.sign(wheelDelta))))
+    wheelDelta = 0
+  },
+  { passive: false }
+)
+let drag = null
+canvas.addEventListener('pointerdown', (ev) => {
+  if (screen || panel.open || view.trip || view.opening || performance.now() < mouseReady) return
+  enable(muted)
+  if (ev.pointerType === 'touch') {
+    drag = [ev.clientX, ev.clientY]
+    return
+  }
+  if (ev.button !== 0 && ev.button !== 2) return
+  if (mouseMode === 'free') {
+    if (game.s.turn === 0) notify('WASD move  ·  Space jump  ·  E interact  ·  H controls')
+    return captureMouse()
+  }
+  if (mouseMode === 'pending') return
+  if (ev.button === 2 && mouse.thirdPerson) return view.orbit.start(ev.timeStamp)
+  hot(ev.button === 0 ? mouse.left : mouse.right)
+})
+addEventListener('mouseup', (ev) => {
+  if (ev.button !== 2 || !view.orbit.press) return
+  const tap = view.orbit.release(ev.timeStamp)
+  if (tap && !screen && !panel.open && !view.trip && !view.opening) hot(mouse.right)
+})
+// Some embedded browsers decline pointer lock. Still allow hands-free look
+// inside the window, keeping the cursor visible so its edges are apparent.
+addEventListener('mousemove', (ev) => {
+  if (screen || (mouseMode !== 'locked' && mouseMode !== 'fallback')) return
+  const scale = 0.0028 * (mouse.speed / 100)
+  if (view.orbit.press) return view.orbit.move(ev.movementX, ev.movementY, scale)
+  look(ev.movementX * scale, ev.movementY * scale)
+})
+addEventListener('pointermove', (ev) => {
+  if (!screen && ev.pointerType === 'touch' && drag) {
+    look((ev.clientX - drag[0]) * 0.006, (ev.clientY - drag[1]) * 0.006)
+    drag = [ev.clientX, ev.clientY]
+  }
+})
+addEventListener('pointerup', () => (drag = null))
+addEventListener('pointercancel', () => {
+  drag = null
+  view.orbit.reset()
+})
+let last = 0,
+  nextCall = 0
+function nearbyCall(time) {
+  if (time < nextCall || muted || document.hidden) return
+  nextCall = time + 5200 + Math.random() * 5700
+  const s = game.s
+  const candidates = game.f.mobs.filter((m) => !m.frozen && Math.hypot(m.x - s.x, m.z - s.z) <= 7)
+  if (s.pet) candidates.push(s.pet)
+  if (!candidates.length) return
+  const m = candidates[Math.floor(Math.random() * candidates.length)]
+  sound({ type: 'idle', m }, hearing(game, view, m))
+}
+function draw(time) {
+  const dt = Math.min(0.1, (time - last) / 1000)
+  last = time
+  if (view.opening && time / 1000 - view.opening.t >= 0.95) {
+    view.opening = null
+    action('interact', true)
+  }
+  if (!screen && !view.trip && !view.opening) {
+    nearbyCall(time)
+    const x = +keys.has('ArrowRight') - keys.has('ArrowLeft'),
+      z = +keys.has('ArrowDown') - keys.has('ArrowUp')
+    if (x || z) look(x * dt * 2.33, z * dt * 1.6)
+    if (time >= ready) {
+      if (buffered) action(...buffered)
+      else move()
+    }
+    if (dirty) {
+      updateAim(game, view.yaw, first)
+      dirty = false
+    }
+  }
+  if (view.trip || view.opening || screen) view.orbit.reset()
+  else view.orbit.update(time, dt)
+  ambience(game, view, time, !screen && !view.trip && !muted && !document.hidden)
+  document.body.classList.toggle('orbiting', view.orbit.blend > 0)
+  const traveling = !!view.trip
+  view.render(onTitle ? backdrop : game, time / 1000, dt, onTitle)
+  if (traveling && !view.trip) {
+    document.body.classList.remove('climbing')
+    hud(game)
+    dirty = true
+    if (game.s.end) menu('end')
+  }
+  requestAnimationFrame(draw)
+}
+menu('welcome')
+requestAnimationFrame(draw)

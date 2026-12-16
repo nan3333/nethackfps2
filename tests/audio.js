@@ -1,0 +1,207 @@
+import { readFile, writeFile } from 'node:fs/promises'
+import assert from 'node:assert/strict'
+
+// Exercise the real Web Audio graph without using speakers or a microphone.
+export async function checkSounds(browser) {
+  const page = await browser.newPage()
+  const src = await readFile('src/audio.js', 'utf8')
+  const rate = 24000
+  const sounds = [
+    { type: 'paper', opening: true, kind: 'unroll' },
+    { type: 'paper', opening: false, kind: 'roll' },
+    { type: 'aim', kind: 'warning' },
+    { type: 'swing', kind: 'sword' },
+    { type: 'swing', kind: 'saber' },
+    { type: 'swing', kind: 'axe' },
+    ...['maul', 'rapier', 'reaper', 'cleaver', 'rime', 'fang', 'needle', 'trident'].map((kind) => ({
+      type: 'swing',
+      kind,
+    })),
+    { type: 'step', kind: 'boot' },
+    { type: 'open', kind: 'chest' },
+    ...['shard', 'storm', 'bell', 'healing', 'fireball', 'teleport'].map((kind) => ({ type: 'cast', kind })),
+    { type: 'use', kind: 'heal', action: 'drink' },
+    { type: 'cast', kind: 'bolt' },
+    { type: 'travel', rope: true, ascending: true },
+    { type: 'travel', rope: false, ascending: false },
+  ]
+  const bestiary = [
+    'goblin',
+    'newt',
+    'spider',
+    'hound',
+    'knight',
+    'wraith',
+    'king',
+    'bat',
+    'bones',
+    'furnace',
+    'moth',
+    'angler',
+    'scorpion',
+    'mask',
+    'oracle',
+  ].map((kind) => ({
+    type: 'attack',
+    kind,
+  }))
+  const waves = []
+  for (const event of [...sounds, ...bestiary]) {
+    const frames = await page.evaluate(
+      async ({ event, src, rate }) => {
+        let audio
+        const len = event.type === 'swing' ? 0.69 : event.type === 'travel' ? 2.75 : 1.32
+        window.AudioContext = class extends OfflineAudioContext {
+          constructor() {
+            super(2, Math.round(len * rate), rate)
+            audio = this
+          }
+        }
+        const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))
+        const { enable, sound } = await import(url)
+        enable(false)
+        sound(event)
+        const result = await audio.startRendering()
+        URL.revokeObjectURL(url)
+        const left = result.getChannelData(0),
+          right = result.getChannelData(1)
+        return Array.from(left, (v, i) => (v + right[i]) * 0.5)
+      },
+      { event, src, rate }
+    )
+    const peak = frames.reduce((v, f) => Math.max(v, Math.abs(f)), 0)
+    const rms = Math.sqrt(frames.reduce((v, f) => v + f * f, 0) / frames.length)
+    console.log(event.kind || 'climb', peak.toFixed(3), rms.toFixed(3))
+    assert(peak < 1 && rms > 0.008)
+    if (event.type === 'paper') assert(peak < 0.25 && peak > 0.02)
+    const pcm = Buffer.alloc(frames.length * 2)
+    frames.forEach((v, j) => pcm.writeInt16LE(Math.round(v * 32767), j * 2))
+    waves.push(pcm)
+  }
+  await save('sound-check', waves.slice(0, sounds.length))
+  await save('creature-calls', waves.slice(sounds.length))
+  await checkSpace(page, src, rate, save)
+  await page.close()
+  async function save(name, data, channels = 1) {
+    const bytes = Buffer.concat(data)
+    const h = Buffer.alloc(44)
+    h.write('RIFF')
+    h.writeUInt32LE(36 + bytes.length, 4)
+    h.write('WAVEfmt ', 8)
+    h.writeUInt32LE(16, 16)
+    h.writeUInt16LE(1, 20)
+    h.writeUInt16LE(channels, 22)
+    h.writeUInt32LE(rate, 24)
+    h.writeUInt32LE(2 * rate * channels, 28)
+    h.writeUInt16LE(2 * channels, 32)
+    h.writeUInt16LE(16, 34)
+    h.write('data', 36)
+    h.writeUInt32LE(bytes.length, 40)
+    await writeFile('test-output/' + name + '.wav', Buffer.concat([h, bytes]))
+  }
+}
+// Subtract a matched room-only render. Otherwise the low ambient drone
+// makes even a disconnected or silent positional source pass an RMS test.
+async function checkSpace(page, src, rate, save) {
+  const { foes } = await import('../src/game.js')
+  const kinds = [...Object.keys(foes), 'hound']
+  const result = await page.evaluate(
+    async ({ src, rate, kinds }) => {
+      const random = Math.random
+      const listener = { x: 10, z: 10, yaw: 0, depth: 1 }
+      const render = async (event, yaw = 0, seconds = 0.6, depth = 1) => {
+        let audio,
+          seed = 315
+        Math.random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
+        window.AudioContext = class extends OfflineAudioContext {
+          constructor() {
+            super(2, rate * seconds, rate)
+            audio = this
+          }
+        }
+        const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))
+        const { enable, sound, listen } = await import(url)
+        enable(false)
+        const ears = { ...listener, yaw }
+        ears.depth = depth
+        listen(ears, true)
+        for (const cue of event) sound(cue, ears)
+        const buffer = await audio.startRendering()
+        URL.revokeObjectURL(url)
+        Math.random = random
+        return [buffer.getChannelData(0), buffer.getChannelData(1)]
+      }
+      const background = await render([])
+      const measure = (wave) =>
+        wave.map((ch, n) =>
+          Math.sqrt(ch.reduce((sum, v, i) => sum + (v - background[n][i]) ** 2, 0) / ch.length)
+        )
+      const move = (kind, x, z, delay = 0) => ({
+        type: 'move',
+        m: { kind, x: 10 + x, z: 10 + z },
+        from: { x: 10 + x + Math.sign(x), z: 10 + z + Math.sign(z) },
+        delay,
+      })
+      const levels = {}
+      const right = move('knight', 1, 0)
+      levels.right = measure(await render([right]))
+      levels.turn = measure(await render([right], Math.PI))
+      levels.wall = measure(await render([{ ...right, blocked: true }]))
+      const front = await render([move('knight', 0, -1)])
+      const rear = await render([move('knight', 0, 1)])
+      const difference = Math.sqrt(
+        front[0].reduce((sum, v, i) => sum + (v - rear[0][i]) ** 2, 0) / front[0].length
+      )
+      levels.far = measure(await render([move('knight', 6, 0)]))
+      levels.flame = measure(await render([{ type: 'crackle', m: { x: 9, z: 10 } }]))
+      for (const kind of kinds) levels[kind] = measure(await render([move(kind, 0, 1)]))
+      for (let depth = 1; depth <= 8; depth++)
+        levels['floor' + depth] = measure(await render([{ type: 'ambience', depth }]))
+      const cues = []
+      for (const [i, kind] of ['spider', 'knight', 'bat', 'furnace', 'wraith'].entries()) {
+        const dx = [-1, 0, 1, 0, -1][i],
+          dz = [0, 1, -1, -1, 1][i]
+        for (let j = 0; j < 4; j++)
+          cues.push(move(kind, dx * (4 - j), dz * (4 - j), 0.25 + 2.1 * i + j * 0.361))
+      }
+      const stereo = await render(cues, 0, 11)
+      function encode(stereo) {
+        const samples = new Int16Array(2 * stereo[0].length)
+        stereo.forEach((ch, c) => ch.forEach((v, i) => (samples[2 * i + c] = Math.round(v * 32767))))
+        let pcm = ''
+        const bytes = new Uint8Array(samples.buffer)
+        for (let i = 0; i < bytes.length; i += 16384)
+          pcm += String.fromCharCode(...bytes.subarray(i, i + 16384))
+        return btoa(pcm)
+      }
+      const rooms = []
+      for (let depth = 1; depth <= 8; depth++) {
+        const events = [{ type: 'ambience', depth }]
+        if (depth === 1 || depth === 6) events.push({ type: 'crackle', m: { x: 9, z: 9 } })
+        const room = await render(events, 0, 3, depth)
+        room.forEach((ch) => ch.forEach((v, i) => (ch[i] = v * Math.min(1, (ch.length - i) / 4800))))
+        rooms.push(encode(room))
+      }
+      return { levels, difference, pcm: encode(stereo), rooms }
+    },
+    { src, rate, kinds }
+  )
+  const { levels } = result
+  for (const [key, v] of Object.entries(levels)) console.log(key, ...v.map((n) => n.toFixed(5)))
+  await save('approach', [Buffer.from(result.pcm, 'base64')], 2)
+  await save(
+    'dungeon-rooms',
+    result.rooms.map((b) => Buffer.from(b, 'base64')),
+    2
+  )
+  assert.ok(result.difference > 0.002, 'front and back should sound distinct')
+  assert.ok(levels.right[1] > 1.1 * levels.right[0])
+  assert.ok(levels.turn[0] > 1.1 * levels.turn[1])
+  assert.ok(levels.wall[1] < levels.right[1] * 0.7)
+  assert.ok(levels.far[1] < levels.right[1] * 0.7)
+  for (const [key, channels] of Object.entries(levels))
+    assert.ok(
+      channels.every((v) => v > 0.0001 && v < 0.2),
+      key
+    )
+}

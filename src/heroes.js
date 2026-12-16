@@ -1,0 +1,286 @@
+import * as T from 'three'
+import { Batch } from './art.js'
+import { model } from './models.js'
+import { roles } from './game.js'
+import { flask } from './relics.js'
+import { makeLimb, animateHero } from './heroMotion.js'
+import { joint } from './creatures.js'
+
+const gold = 0xe9ac4e,
+  black = 0x1b1620,
+  steel = 0x657387,
+  leather = 0x5a3024,
+  fur = 0xb28762
+const sides = [-1, 1]
+const blue = [0.15, 1.23, 1.7],
+  amber = [1.52, 0.65, 0.13]
+
+function headgear(role) {
+  const b = new Batch()
+  if (role === 'Warden') {
+    b.rod([0, -0.17, 0], [0, 0.119, 0], 0.166, 0.205, steel, 2, 10)
+    b.rod([0, 0.105, 0], [0, 0.188, 0], 0.207, 0.129, 0x8e9eaf, 2, 10)
+    b.rod([0, 0.18, 0], [0, 0.224, 0], 0.141, 0.053, steel, 2, 10)
+    b.rod([0, 0.069, 0], [0, 0.099, 0], 0.216, 0.216, gold, 2, 10)
+    b.box(0, 0.025, 0.176, 0.312, 0.075, 0.076, black, 2)
+    b.box(0, -0.035, 0.219, 0.034, 0.265, 0.034, gold, 2)
+    for (const s of sides) {
+      b.box(0.087 * s, -0.08, 0.173, 0.157, 0.15, 0.07, 0x94a5bd, 2, 0, 0.38 * s)
+      for (let i = 0; i < 3; i++)
+        b.box(s * (0.045 + i * 0.035), -0.08, 0.228 - i * 0.013, 0.014, 0.086, 0.017, black)
+      b.ball(0.136 * s, 0.086, 0.168, 0.029, 0.029, 0.029, 0xffea94)
+    }
+    for (let i = 0; i < 9; i++) {
+      const t = i / 8
+      b.ball(
+        0,
+        0.215 + 0.071 * Math.sin(t * 4) - 0.11 * t * t,
+        0.075 - t * 0.32,
+        0.099,
+        0.108,
+        0.113,
+        i % 2 ? 0x991717 : 0xe73119,
+        4
+      )
+    }
+  } else if (role === 'Hexblade') {
+    b.rod([0, -0.201, -0.02], [0, 0.118, 0], 0.249, 0.206, 0x2c2869, 4, 9)
+    b.rod([0, 0.11, 0], [0, 0.294, -0.083], 0.214, 0.023, 0x403683, 4, 9)
+    b.ball(0, -0.026, 0.144, 0.335, 0.394, 0.2, black, 4, 0, 0, 0, 1)
+    for (const s of sides) {
+      b.rod([0.185 * s, 0.077, 0.155], [0, 0.186, 0.176], 0.026, 0.017, gold)
+      b.rod([0.183 * s, 0.082, 0.157], [0.195 * s, -0.17, 0.163], 0.024, 0.018, gold)
+      b.box(0.074 * s, 0.014, 0.24, 0.089, 0.027, 0.02, blue, 2, 0, 0, 0.18 * s)
+      b.rod([0, -0.103, 0.25], [0.201 * s, -0.054, 0.183], 0.072, 0.028, 0x443483, 4)
+    }
+    b.ball(0, 0.147, 0.199, 0.055, 0.108, 0.045, blue)
+  } else {
+    b.ball(0, 0.054, 0, 0.419, 0.364, 0.413, 0x48434a, 2, 0, 0, 0, 1)
+    b.rod([0, 0.052, 0], [0, 0.106, 0], 0.216, 0.21, 0xb17c42, 2, 9)
+    b.box(0, -0.019, 0.094, 0.321, 0.17, 0.219, 0x9b5939, 4)
+    b.box(0, 0.013, 0.202, 0.281, 0.059, 0.026, black)
+    b.box(0, -0.007, 0.225, 0.04, 0.203, 0.046, 0xb38650, 2)
+    for (const s of sides) {
+      b.box(s * 0.076, 0.003, 0.222, 0.068, 0.018, 0.014, amber)
+      b.rod([s * 0.143, 0.104, 0], [s * 0.325, 0.159, 0], 0.094, 0.064, 0xb77d45)
+      b.rod([s * 0.318, 0.155, 0], [s * 0.37, 0.316, -0.03], 0.067, 0.006, 0xffdeac)
+      b.ball(s * 0.135, -0.109, 0.14, 0.145, 0.236, 0.15, 0x6e2d18, 4)
+    }
+    for (let j = -3; j <= 3; j++)
+      b.rod(
+        [j * 0.036, -0.072, 0.186],
+        [j * 0.031, -0.304 + 0.035 * Math.abs(j), 0.26],
+        0.052,
+        0.014,
+        j % 2 ? 0x8a3415 : 0xac4f1d,
+        4
+      )
+  }
+  return b
+}
+
+export function heroModel(role, mat, display = true) {
+  const { armor, kit } = roles[role]
+  const mage = role === 'Hexblade',
+    knight = role === 'Warden'
+  const cloth = mage ? 0x362579 : knight ? 0x9e201a : 0x533024
+  const trim = mage ? blue : gold
+  const plinth = new Batch(),
+    hips = new Batch(),
+    back = new Batch()
+  for (const [y, h, r, c, k] of [
+    [-0.15, 0.065, 0.862, 0x403842, 1],
+    [-0.093, 0.024, 0.833, gold, 2],
+    [-0.069, 0.074, 0.793, 0x60535a, 1],
+  ]) {
+    plinth.rod([0, y, 0], [0, y + h, 0], r, r, c, k, 12)
+  }
+  for (let j = 0; j < 12; j++) {
+    const a = (j * Math.PI) / 6
+    plinth.box(0.791 * Math.sin(a), -0.032, 0.791 * Math.cos(a), 0.054, 0.051, 0.051, trim, 2, 0, a, 0.785)
+  }
+  hips.rod([0, 0.69, 0], [0, 0.975, 0], 0.31, 0.222, cloth, 4, 9)
+  hips.rod([0, 0.904, 0], [0, 0.985, 0], 0.273, 0.27, leather, 3, 10)
+  hips.box(0, 0.945, 0.275, 0.147, 0.096, 0.04, gold)
+  hips.box(0, 0.945, 0.298, 0.09, 0.05, 0.015, black)
+  const tails = [],
+    apron = new Batch()
+  if (mage || knight) {
+    // Split cloth below the belt leaves the equipped armor visible from behind.
+    for (const s of sides) {
+      const strip = new Batch()
+      tails.push(strip)
+      strip.box(s * 0.112, 0.667, -0.293, 0.227, 0.563, 0.052, cloth, 4, 0.22, 0, s * 0.084)
+      strip.box(s * 0.206, 0.666, -0.324, 0.02, 0.563, 0.018, trim, 2, 0.22, 0, s * 0.084)
+      strip.box(s * 0.037, 0.656, -0.339, 0.104, 0.021, 0.022, trim, 2, 0.22, 0, s * 0.87)
+    }
+    apron.box(0, 0.665, 0.276, 0.191, 0.455, 0.039, cloth, 4, -0.121)
+    apron.box(0, 0.576, 0.321, 0.026, 0.233, 0.015, trim)
+    apron.box(0, 0.652, 0.319, 0.13, 0.027, 0.016, trim)
+  }
+  back.rod([0, 1.37, 0], [0, 1.57, 0], 0.147, 0.135, black, 4)
+  const root = display ? plinth.mesh(mat) : new T.Group()
+  const body = hips.mesh(mat),
+    torso = joint(body, back, 'spine', 0, 0.94, 0)
+  root.add(body)
+  const clothPanels = tails.map((part, i) => joint(body, part, 'tail' + i, sides[i] * 0.112, 0.937, -0.232))
+  const front = tails.length ? joint(body, apron, 'apron', 0, 0.884, 0.25) : null
+  const limbs = []
+  for (const s of sides) {
+    const thigh = new Batch(),
+      legs = new Batch(),
+      boot = new Batch(),
+      arms = new Batch(),
+      sleeve = new Batch(),
+      fist = new Batch()
+    const x = s * 0.231,
+      z = s * 0.082
+    const hip = [s * 0.135, 0.816, 0],
+      knee = [x, 0.465, z],
+      ankle = [x, 0.125, z]
+    thigh.rod(knee, hip, 0.123, 0.147, 0x39252a, 4)
+    thigh.ball(...knee, 0.254, 0.228, 0.248, 0x39252a, 4)
+    legs.rod([x, 0.113, z], [x, 0.482, z], 0.113, 0.137, knight ? steel : leather, knight ? 2 : 3)
+    boot.box(x, 0.093, 0.062 + z, 0.235, 0.164, 0.375, 0x3c2725, 3, 0, 0.18 * s)
+    boot.box(x, 0.035, 0.063 + z, 0.253, 0.063, 0.385, black, 4, 0, 0.18 * s)
+    legs.ball(x, 0.48, z + 0.095, 0.233, 0.23, 0.154, knight ? 0x93a5bd : 0x885334, 2)
+    for (const y of [0.169, 0.371])
+      legs.rod([x, y, z], [x, y + 0.035, z], 0.144, 0.144, knight ? gold : 0xb17d49)
+    const shoulder = [s * 0.341, 1.329, 0],
+      elbow = [s * 0.436, 1.058, 0.065]
+    const end = s < 0 ? [-0.485, 1.121, 0.419] : mage ? [0.509, 1.23, 0.388] : [0.436, 0.817, 0.227]
+    arms.rod(shoulder, elbow, 0.122, 0.097, knight ? steel : leather)
+    arms.ball(...elbow, 0.23, 0.23, 0.23, black)
+    sleeve.rod(elbow, end, 0.108, 0.075, knight ? steel : 0x663828)
+    for (const t of [0.28, 0.8]) {
+      const a = elbow.map((v, i) => v + (end[i] - v) * t)
+      sleeve.rod(
+        a,
+        a.map((v, i) => v + (end[i] - elbow[i]) * 0.084),
+        0.115,
+        0.11,
+        gold
+      )
+    }
+    fist.ball(...end, 0.214, 0.191, 0.179, 0x412a26, 3)
+    for (let i = -1; i <= 1; i++)
+      fist.box(end[0] + i * 0.048, end[1], end[2] + 0.069, 0.043, 0.116, 0.058, knight ? steel : 0x995934, 2)
+    if (role === 'Reaver')
+      for (let i = 0; i < 6; i++) {
+        const a = i * 0.4
+        arms.ball(
+          s * (0.304 + 0.134 * Math.sin(a)),
+          1.415 + 0.041 * Math.sin(a),
+          0.225 * Math.cos(a),
+          0.222,
+          0.206,
+          0.199,
+          i % 2 ? fur : 0x886448
+        )
+        arms.rod(
+          [s * (0.238 + i * 0.044), 1.44, 0.135],
+          [s * (0.272 + i * 0.052), 1.27, 0.17],
+          0.062,
+          0.003,
+          fur,
+          4
+        )
+      }
+    const leg = makeLimb(body, [thigh, legs, boot], [hip, knee, ankle], ['hip', 'knee', 'boot'], s)
+    const arm = makeLimb(
+      torso,
+      [arms, sleeve, fist],
+      [shoulder, elbow, end],
+      ['shoulder', 'elbow', 'arm'],
+      s,
+      0.94
+    )
+    limbs.push({ s, leg, arm })
+  }
+  const helm = headgear(role).mesh(mat)
+  helm.position.y = 1.675 - torso.position.y
+  torso.add(helm)
+  const tunic = new Batch()
+  tunic.rod([0, 0.062, 0], [0, 0.568, 0], 0.236, 0.306, cloth, 4, 8)
+  for (const s of sides)
+    tunic.rod([s * 0.213, 0.55, 0.212], [-s * 0.136, 0.1, 0.235], 0.043, 0.039, leather, 3)
+  tunic.ball(0, 0.273, 0.273, 0.096, 0.096, 0.038, trim)
+  const gear = new Map([['tunic', tunic.mesh(mat)]])
+  const get = (kind) => {
+    if (!gear.has(kind)) gear.set(kind, model(kind, mat))
+    const mesh = gear.get(kind)
+    mesh.name = kind
+    return mesh
+  }
+  const hand = limbs[0].arm.tip,
+    palm = limbs[1].arm.tip
+  let coat, blade
+  function wear(weapon, armorKind) {
+    const jacket = armorKind || 'tunic'
+    if (coat?.name !== jacket) {
+      coat?.removeFromParent()
+      coat = get(jacket)
+      coat.position.y = 0.854 - 0.94
+      torso.add(coat)
+    }
+    if ((blade?.name || 'fist') !== weapon) {
+      blade?.removeFromParent()
+      blade = weapon === 'fist' ? null : get(weapon)
+      if (blade) {
+        blade.scale.setScalar(1.28)
+        hand.add(blade)
+      }
+    }
+  }
+  const spark = new Batch()
+  if (mage) {
+    spark.ball(0, 0, 0, 0.206, 0.238, 0.206, blue, 5)
+    for (let j = 0; j < 5; j++)
+      spark.box(0.129 * Math.cos(j * 1.257), 0.124 * Math.sin(j * 1.257), 0, 0.039, 0.052, 0.039, blue)
+  }
+  const orb = mage ? spark.mesh(mat) : null
+  if (orb) palm.add(orb)
+  let prop, focus
+  function showProp(kind, eating, scale) {
+    if (prop && prop.name !== kind) {
+      prop.removeFromParent()
+      prop = null
+    }
+    if (!kind) return
+    if (!eating && !gear.has(kind)) {
+      const bottle = new Batch()
+      flask(bottle, kind, true)
+      gear.set(kind, bottle.mesh(mat))
+    }
+    if (!prop) {
+      prop = get(kind)
+      prop.position.set(-0.045, eating ? 0.016 : -0.091, 0.034)
+      palm.add(prop)
+    }
+    prop.scale.setScalar((eating ? 0.69 : 0.61) * scale)
+  }
+  function focusSpell(color, size) {
+    if (!focus && size > 0) {
+      focus = new T.Mesh(new T.OctahedronGeometry(0.135), new T.MeshBasicMaterial({ color }))
+      focus.name = 'charge'
+      focus.position.set(0, 0.082, 0.101)
+      palm.add(focus)
+    }
+    if (!focus) return
+    focus.visible = size > 0
+    focus.scale.setScalar(size)
+    if (size) focus.material.color.setHex(color)
+  }
+  const rig = { body, torso, helm, limbs, mage, orb, showProp, focusSpell, clothPanels, front }
+  return {
+    root,
+    palm,
+    wear,
+    startingGear() {
+      wear(kit, armor)
+    },
+    pose(t, motion) {
+      animateHero(rig, blade, t, motion)
+    },
+  }
+}
