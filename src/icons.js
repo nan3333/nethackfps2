@@ -28,7 +28,29 @@ export function icon(k) {
     silver = '#9aa9bd',
     steel = '#4a5367',
     red = '#cc3022'
-  if (k === 'hound') {
+  if (k === 'chime') {
+    dot(16, 6, 4, dark)
+    dot(16, 6, 3, gold)
+    dot(16, 6, 1, dark)
+    dot(16, 26, 4, dark)
+    dot(16, 26, 3, bronze)
+    dot(15, 27, 1, hi)
+    for (let i = 0; i < 17; i++) {
+      const w = [3, 5, 7, 8, 8, 9, 9, 9, 9, 9, 9, 9, 10, 11, 12, 13, 13][i]
+      pixel(15 - w, 7 + i, 2 * w + 3, 1, dark)
+      if (i === 0) continue
+      pixel(16 - w, 7 + i, 2 * w + 1, 1, bronze)
+      pixel(16 - w, 7 + i, Math.round(w * 1.51), 1, gold)
+      pixel(18 - w, 7 + i, 2, 1, hi)
+    }
+    pixel(2, 23, 29, 4, dark)
+    pixel(3, 23, 27, 2, gold)
+    pixel(5, 23, 15, 1, hi)
+    pixel(8, 17, 17, 2, bronze)
+    dot(16, 17, 3, dark)
+    dot(16, 17, 2, red)
+    pixel(15, 16, 2, 1, hi)
+  } else if (k === 'hound') {
     for (let i = 0; i < 10; i++) {
       pixel(4, 3 + i, 2 + i, 1, steel)
       pixel(26 - i, 3 + i, 2 + i, 1, steel)

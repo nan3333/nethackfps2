@@ -1,3 +1,4 @@
+import { volumeLabels, volumes } from './audio.js'
 import { prologue } from './prologue.js'
 import { codices } from './loot.js'
 import { gild, ink, titleMark } from './lettering.js'
@@ -277,6 +278,7 @@ function titleMenu(s, resume) {
       ${resume ? `<div class="saveinfo">${esc(s.name)} · ${s.role} · ${esc(s.difficulty || 'Classic')} · Depth ${pad(s.depth)}</div>` : '<div class="saveinfo">Warden · Normal difficulty</div>'}
       ${choice('new', 'helm', resume ? 'New descent' : 'Choose character')}
       ${choice('controls', 'map', 'Controls')}
+      ${choice('sound', 'chime', 'Sound')}
       ${choice('scores', 'trophy', 'High scores')}
     </div>
   </div>`
@@ -537,6 +539,26 @@ export function show(game, type, yaw, index = 0, muted = false, mouse, { onTitle
       '</label><div class="log">' +
       s.log.map((v) => '<p>' + esc(v) + '</p>').join('') +
       '</div>'
+  } else if (type === 'sound') {
+    const levels = volumes()
+    const slider = (key, label) => `<div class="level-line">
+      <label for="volume-${key}">${label}</label>
+      <input id="volume-${key}" data-volume="${key}" type="range" min="0" max="100" value="${levels[key]}" aria-valuetext="${levels[key]}%" style="--fill:${levels[key]}%">
+      <output for="volume-${key}">${levels[key]}%</output>
+      ${key === 'master' ? img('chime') : `<button class="audition" data-do="preview-${key}" aria-label="Preview ${label}" title="Preview ${label}" ${muted || !levels.master || !levels[key] ? 'disabled' : ''}></button>`}
+    </div>`
+    body = `<div class="mixer">
+      <h2>${ink('Sound', 3)}</h2>
+      <p>Use the play buttons to hear each sound.</p>
+      ${Object.entries(volumeLabels)
+        .map(([key, label]) => slider(key, label))
+        .join('')}
+      <div class="row">
+        <button data-do="audio" aria-pressed="${muted}">${muted ? 'Unmute' : 'Mute all'}</button>
+        ${button('reset-audio', 'Reset')}
+        ${button('close', 'Done', 'primary')}
+      </div>
+    </div>`
   } else if (type === 'controls') {
     const bindings = ['left', 'right']
       .map((key) => {
@@ -670,7 +692,7 @@ export function show(game, type, yaw, index = 0, muted = false, mouse, { onTitle
       '</p></div><div class="menu">' +
       button('close', 'Resume', 'primary') +
       button('controls', 'Controls') +
-      button('audio', 'Sound · ' + (muted ? 'off' : 'on')) +
+      button('sound', muted ? 'Sound · Muted' : 'Sound') +
       button('new', 'New descent') +
       button('welcome', 'Title screen') +
       '</div>'

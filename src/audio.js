@@ -1,12 +1,58 @@
 let ctx,
   out,
-  room,
+  master,
+  bus,
+  muted = false,
   noise,
   breeze,
   roomTone,
   lastListener,
   lastDepth,
   step = 0
+export const volumeLabels = {
+  master: 'Master',
+  ambience: 'Ambience',
+  calls: 'Creature calls',
+  movement: 'Creature steps',
+  steps: 'Your steps',
+  combat: 'Combat',
+  spells: 'Spells',
+  items: 'Items & doors',
+  menus: 'Menus',
+}
+const buses = {}
+const levels = {}
+export function volumes() {
+  return { ...levels }
+}
+function volumeGain(key) {
+  return key === 'master' && muted ? 0 : levels[key] / 100
+}
+export function setVolumes(values = {}) {
+  for (const key of Object.keys(volumeLabels)) {
+    const v = values?.[key]
+    levels[key] = Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 100
+    if (!ctx) continue
+    const outputs = key === 'master' ? [master] : Object.values(buses[key])
+    for (const output of outputs) output.gain.setTargetAtTime(volumeGain(key), ctx.currentTime, 0.009)
+  }
+}
+setVolumes()
+
+const categories = {
+  ambience: ['ambience', 'crackle'],
+  calls: ['idle', 'greet', 'attack', 'slain'],
+  movement: ['move'],
+  steps: ['step', 'jump', 'travel'],
+  combat: ['swing', 'hit', 'hurt', 'aim'],
+  spells: ['cast'],
+  items: ['equip', 'pickup', 'open', 'use'],
+  menus: ['paper', 'start', 'crowned', 'level'],
+}
+const channel = Object.fromEntries(
+  Object.entries(categories).flatMap(([key, list]) => list.map((type) => [type, key]))
+)
+
 const jitter = (base, amount = 0.08) => base * (1 + amount * (Math.random() * 2 - 1))
 function environment() {
   // A short stereo impulse with distinct reflections from the vault and side walls.
@@ -24,10 +70,20 @@ function environment() {
   }
   const reverb = ctx.createConvolver()
   reverb.buffer = impulse
-  room = ctx.createGain()
+  const room = ctx.createGain()
   room.gain.value = 0.48
   room.connect(reverb)
   reverb.connect(out)
+  // Adjust the direct signal and the room send together. Keep a single
+  // convolution for the entire dungeon, even when several creatures attack.
+  for (const key of Object.keys(categories)) {
+    const dry = ctx.createGain(),
+      wet = ctx.createGain()
+    dry.gain.value = wet.gain.value = volumeGain(key)
+    dry.connect(out)
+    wet.connect(room)
+    buses[key] = { dry, wet }
+  }
   // Subtle distant wind, slowly changing in color.
   const air = ctx.createBufferSource(),
     low = ctx.createBiquadFilter(),
@@ -48,7 +104,7 @@ function environment() {
   gain.gain.value = 0.053
   air.connect(low)
   low.connect(gain)
-  gain.connect(out)
+  gain.connect(buses.ambience.dry)
   air.start()
   roomTone = []
   for (const f of [44, 44.29, 65.81]) {
@@ -58,11 +114,13 @@ function environment() {
     src.frequency.value = f
     g.gain.value = 0.017
     src.connect(g)
-    g.connect(out)
+    g.connect(buses.ambience.dry)
     src.start()
   }
 }
-export function enable(muted) {
+export function enable(silent = false) {
+  const changed = muted !== silent
+  muted = silent
   if (!window.AudioContext) return
   if (!ctx) {
     ctx = new AudioContext()
@@ -73,15 +131,19 @@ export function enable(muted) {
     limiter.attack.value = 0.003
     limiter.release.value = 0.15
     out = ctx.createGain()
+    out.gain.value = 0.73
     out.connect(limiter)
-    limiter.connect(ctx.destination)
+    master = ctx.createGain()
+    master.gain.value = volumeGain('master')
+    limiter.connect(master)
+    master.connect(ctx.destination)
     noise = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate)
     const data = noise.getChannelData(0)
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
     environment()
   }
   if (ctx.state === 'suspended') ctx.resume().catch(() => {})
-  out.gain.setTargetAtTime(muted ? 0 : 0.73, ctx.currentTime, 0.01)
+  if (changed) master.gain.setTargetAtTime(volumeGain('master'), ctx.currentTime, 0.009)
 }
 // Coordinates use dungeon tiles. Face negative Z at yaw zero, as in Three.js.
 // Updating the listener also turns sustained calls and echoes as you look around.
@@ -136,7 +198,7 @@ function sourceAt(e, listener, height = 0) {
   const range = Math.max(1, Math.hypot(dx, dz))
   const rear = Math.max(0, (dz * Math.cos(listener.yaw) - dx * Math.sin(listener.yaw)) / range)
   const blocked = e.blocked ?? listener.blocked
-  const bus = ctx.createGain(),
+  const source = ctx.createGain(),
     filter = ctx.createBiquadFilter(),
     p = ctx.createPanner()
   filter.type = 'lowpass'
@@ -155,8 +217,8 @@ function sourceAt(e, listener, height = 0) {
       param.linearRampToValueAtTime(m[axis], at + 0.205)
     } else param.value = m[axis]
   }
-  bus.gain.value = ((blocked ? 0.46 : 1) * (1 + rear * 0.12)) / (1 + 0.29 * (range - 1))
-  bus.connect(filter)
+  source.gain.value = ((blocked ? 0.46 : 1) * (1 + rear * 0.12)) / (1 + 0.29 * (range - 1))
+  source.connect(filter)
   filter.connect(p)
   // Boots carry most of their energy below the frequencies where HRTF
   // gives strong separation. Reinforce the near ear on these short cues.
@@ -164,13 +226,13 @@ function sourceAt(e, listener, height = 0) {
     const balance = ctx.createStereoPanner()
     balance.pan.value = (0.38 * (dx * Math.cos(listener.yaw) + dz * Math.sin(listener.yaw))) / range
     p.connect(balance)
-    balance.connect(out)
-  } else p.connect(out)
+    balance.connect(bus.dry)
+  } else p.connect(bus.dry)
   const send = ctx.createGain()
   send.gain.value = blocked ? 1 : 0.56 + rear * 0.23
   p.connect(send)
-  send.connect(room)
-  return bus
+  send.connect(bus.wet)
+  return source
 }
 
 // Local effects use simple stereo pans. Creature voices instead feed
@@ -185,8 +247,8 @@ function route(node, pan, at, span) {
   p.pan.setValueAtTime(l, at)
   p.pan.linearRampToValueAtTime(r, at + span)
   node.connect(p)
-  p.connect(out)
-  p.connect(room)
+  p.connect(bus.dry)
+  p.connect(bus.wet)
 }
 
 // A voice uses either a swept oscillator or a moving filter over fresh noise.
@@ -343,8 +405,25 @@ function climb(e) {
   thump(900, 80, 0.58, 0.3, 2.18)
   tone(114, 37, 0.26, 0.28, 2.18)
 }
+export function previewVolume(key, listener) {
+  const nearby = { x: listener.x + Math.sin(listener.yaw), z: listener.z - Math.cos(listener.yaw) }
+  const clips = {
+    ambience: { type: 'ambience', depth: 1 },
+    calls: { type: 'idle', m: { ...nearby, kind: 'hound' } },
+    movement: { type: 'move', m: { ...nearby, kind: 'knight' } },
+    steps: { type: 'step', preview: true },
+    combat: { type: 'swing', kind: 'sword' },
+    spells: { type: 'cast', kind: 'bolt' },
+    items: { type: 'pickup', kind: 'gold' },
+    menus: { type: 'paper', opening: true },
+  }
+  if (clips[key]) sound(clips[key], listener)
+}
 export function sound(e, listener) {
-  if (!ctx) return
+  if (!ctx || muted) return
+  // Voices connect synchronously here, even when their start time is delayed.
+  bus = buses[channel[e.type]]
+  if (!bus) return
   const k = e.kind || e.o?.kind
   if (listener) orient(listener)
   if (e.type === 'ambience') return ambience(e.depth)
@@ -366,7 +445,7 @@ export function sound(e, listener) {
       for (const [i, f] of [147, 220, 294, 349, 440].entries()) ring(f, 0.071, i * 0.085, 0, 1.72)
       break
     case 'step': {
-      const side = step++ % 2 ? -0.16 : 0.16
+      const side = (e.preview ? 0 : step++) % 2 ? -0.16 : 0.16
       const pace = jitter(1, 0.09)
       // Leather heel, the softer toe, and a few grains sliding under the sole.
       thump(850 * pace, 135, 0.51, 0.157, 0.052, 0.004, side)

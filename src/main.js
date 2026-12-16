@@ -5,7 +5,7 @@ import { ironwork } from './ironwork.js'
 import { Game, items } from './game.js'
 import { View, stepMs } from './view.js'
 import { bindHint, confirmTrade, cycleClass, updateMode, hud, notify, panel, show, updateAim } from './ui.js'
-import { enable, sound } from './audio.js'
+import { enable, sound, volumes, setVolumes, previewVolume } from './audio.js'
 import { hearing, playMovement, positions, soundscape } from './soundscape.js'
 import { rank } from './scores.js'
 import { ropeAt } from './shaft.js'
@@ -19,6 +19,10 @@ const backdrop = new Game(23)
 let onTitle = true,
   canResume = false,
   scores = []
+const volumeKey = 'hollow-crown.volumes.1'
+try {
+  setVolumes(JSON.parse(localStorage.getItem(volumeKey)))
+} catch {}
 const mouseKey = 'hollow-crown.mouse.1'
 const mouse = { left: 0, right: 1, speed: 100, thirdPerson: false, zoom: 1 }
 let mouseMode = 'free'
@@ -31,7 +35,8 @@ let game = new Game(),
   first = true,
   ready = 0,
   dirty = true,
-  storageWarned = false
+  storageWarned = false,
+  volumeWarned = false
 try {
   const data = JSON.parse(localStorage.getItem(saveKey))
   if (data?.levels?.[data.depth] && !data.end) {
@@ -71,6 +76,7 @@ function refresh(events = []) {
 }
 function menu(t = '', i = 0) {
   if (view.trip || view.opening) return
+  if (!t && screen === 'sound' && !onTitle) t = 'menu'
   if (t !== 'prologue') pendingGame = null
   if (t === 'welcome') {
     if (!onTitle) save()
@@ -79,7 +85,7 @@ function menu(t = '', i = 0) {
     document.querySelector('#notices').replaceChildren()
     view.sync(backdrop)
   }
-  if (onTitle && !['new', 'controls', 'scores', 'prologue'].includes(t)) t = 'welcome'
+  if (onTitle && !['new', 'controls', 'sound', 'scores', 'prologue'].includes(t)) t = 'welcome'
   else if (!onTitle && game.s.end && !['new', 'scores', 'prologue'].includes(t)) t = 'end'
   const paperWasOpen = !!screen && !['welcome', 'new'].includes(screen)
   if (!screen && t) {
@@ -123,7 +129,32 @@ function startPlaying() {
   sound({ type: 'start' })
   if (matchMedia('(pointer:fine)').matches) captureMouse()
 }
+function updateMixer(values) {
+  setVolumes(values)
+  const levels = volumes()
+  try {
+    localStorage.setItem(volumeKey, JSON.stringify(levels))
+    localStorage.setItem('hollow-crown.mute', muted ? '1' : '0')
+  } catch {
+    if (!volumeWarned) notify('Volume settings apply to this session only')
+    volumeWarned = true
+  }
+  for (const slider of panel.querySelectorAll('[data-volume]')) {
+    const n = levels[slider.dataset.volume]
+    slider.value = n
+    slider.style.setProperty('--fill', n + '%')
+    slider.setAttribute('aria-valuetext', n + '%')
+    slider.nextElementSibling.value = n + '%'
+    const preview = slider.parentElement.querySelector('.audition')
+    if (preview) preview.disabled = muted || !levels.master || !n
+  }
+  const mute = panel.querySelector('[data-do=audio]')
+  mute.textContent = muted ? 'Unmute' : 'Mute all'
+  mute.setAttribute('aria-pressed', muted)
+}
 panel.addEventListener('input', (ev) => {
+  const volume = ev.target.dataset.volume
+  if (volume) return updateMixer({ ...volumes(), [volume]: ev.target.valueAsNumber })
   if (ev.target.name === 'difficulty') return updateMode()
   if (ev.target.id === 'magic-choice') return bindSlot(1, ev.target.value)
   const key = ev.target.dataset.mouse
@@ -395,13 +426,14 @@ function activate(cmd) {
       return
     }
   }
-  if (cmd === 'audio') {
-    muted = !muted
-    enable(muted)
-    try {
-      localStorage.setItem('hollow-crown.mute', muted ? '1' : '0')
-    } catch {}
-    return menu('menu')
+  if (screen === 'sound') {
+    if (cmd.startsWith('preview-')) return previewVolume(cmd.slice(8), hearing(game, view))
+    if (cmd === 'reset-audio') return updateMixer()
+    if (cmd === 'audio') {
+      muted = !muted
+      enable(muted)
+      return updateMixer(volumes())
+    }
   }
   if (cmd === 'use' || cmd === 'drop') {
     const item = game.s.pack[selected]

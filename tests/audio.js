@@ -109,7 +109,7 @@ async function checkSpace(page, src, rate, save) {
     async ({ src, rate, kinds }) => {
       const random = Math.random
       const listener = { x: 10, z: 10, yaw: 0, depth: 1 }
-      const render = async (event, yaw = 0, seconds = 0.6, depth = 1) => {
+      const render = async (event, yaw = 0, seconds = 0.6, depth = 1, mix = {}) => {
         let audio,
           seed = 315
         Math.random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
@@ -120,7 +120,8 @@ async function checkSpace(page, src, rate, save) {
           }
         }
         const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))
-        const { enable, sound, listen } = await import(url)
+        const { enable, sound, listen, setVolumes } = await import(url)
+        setVolumes(mix)
         enable(false)
         const ears = { ...listener, yaw }
         ears.depth = depth
@@ -147,6 +148,29 @@ async function checkSpace(page, src, rate, save) {
       levels.right = measure(await render([right]))
       levels.turn = measure(await render([right], Math.PI))
       levels.wall = measure(await render([{ ...right, blocked: true }]))
+      const clips = {
+        movement: right,
+        calls: { type: 'attack', m: { ...right.m, kind: 'goblin' } },
+        steps: { type: 'step' },
+        combat: { type: 'swing', kind: 'sword' },
+        spells: { type: 'cast', kind: 'bolt' },
+        items: { type: 'pickup', kind: 'gold' },
+        menus: { type: 'paper', opening: true },
+        ambience: { type: 'crackle', m: right.m },
+      }
+      const energy = (wave) =>
+        Math.max(...wave.map((ch) => Math.sqrt(ch.reduce((s, v) => s + v * v, 0) / ch.length)))
+      const sample = async (cues, mix) => energy(await render(cues, 0, 0.6, 1, mix))
+      for (const [category, clip] of Object.entries(clips)) {
+        const solo = { ambience: 0, [category]: 100 }
+        const audible = await sample([clip], solo)
+        const silent = await sample([clip], { ...solo, [category]: 0 })
+        if (audible < 0.001 || silent > 0.000001) throw Error('Volume routing failed for ' + category)
+      }
+      const all = Object.values(clips)
+      if ((await sample(all, { master: 0 })) > 0.000001) throw Error('Master leaked audio')
+      const ratio = (await sample(all, { master: 50 })) / (await sample(all, {}))
+      if (Math.abs(ratio - 0.5) > 0.01) throw Error('Unexpected master gain ' + ratio)
       const front = await render([move('knight', 0, -1)])
       const rear = await render([move('knight', 0, 1)])
       const difference = Math.sqrt(

@@ -4,6 +4,14 @@
 
 A browser-based roguelike with first- and third-person views built with Three.js and Web Audio. It follows [the original experiment](https://github.com/nan3333/nethackfps). The rules are an original implementation inspired by [NetHack's turn economy](https://github.com/NetHack/NetHack/blob/NetHack-5.0/src/allmain.c) and [Guidebook](https://github.com/NetHack/NetHack/blob/NetHack-5.0/doc/Guidebook.mn). This project is independent of the NetHack team and implements a subset of those concepts. It runs entirely in the browser.
 
+## Screenshots
+
+| The Hollow Crown | First person · Frost Chapel |
+| --- | --- |
+| ![The title screen with a goblin guarding the entrance](docs/screenshots/title.jpg) | ![Facing a rime moth in the blue light of the Frost Chapel](docs/screenshots/frost-chapel.jpg) |
+| **Third person · Lightning Bolt** | **Character and spellbook** |
+| ![A Warden casting lightning at a Hollow Guard](docs/screenshots/lightning.jpg) | ![The character sheet with equipped gear, backpack, spellbook and hotbar](docs/screenshots/character.jpg) |
+
 ## Play locally
 
 Open **play/NetHack FPS II.html** in a modern browser with WebGL 2. Double-clicking the project's **index.html** also opens this offline build. To generate or refresh it from a checkout, install Node 22.12 or newer and run `npm ci` followed by `npm run standalone`. Local saves depend on browser storage support for file URLs. Moving the file or switching to another browser or origin may start a different save.
@@ -54,7 +62,9 @@ Press **H** to assign either mouse button to any quick slot and adjust sensitivi
 
 **Hotbar.** Press **I** and drag a backpack item onto the numbered row, or select the item and tap the slot. Dropping a weapon on 1 equips it for one turn. Assigning a scroll, wand, flask or food to 2–5 is free. The spellbook sits above the hotbar. Lightning bolt is available from the start. Read the Codex of frost to learn Frost nova, then drag Lightning bolt onto 2 and Frost nova onto 3 to keep both available. On touchscreens, select a spell and tap the desired slot. Assignments persist with your save. The slot 2 selector is still available. Press the number, click the belt or use the bound mouse button. A count with × shows uses left. A spell shows mana cost. Missing a target keeps your item. When you use, drop or sell the last one, its slots return to their defaults. Reset restores all shortcuts.
 
-**Listening in the dark.** Stereo headphones help you locate creatures beside and behind you. Turn to follow the sound. Armor clanks, spiders skitter, bats beat their wings and the ash hound pads along with a faint collar chime. Walls and shut doors muffle movement and calls. When a group advances, the mix favors nearby threats and enemies approaching from behind. Movement sounds follow turns. The wind, torch crackle and distant sounds of each floor continue while you stand still. Use **P** to toggle sound.
+**Listening in the dark.** Stereo headphones help you locate creatures beside and behind you. Turn to follow the sound. Armor clanks, spiders skitter, bats beat their wings and the ash hound pads along with a faint collar chime. Walls and shut doors muffle movement and calls. When a group advances, the mix favors nearby threats and enemies approaching from behind. Movement sounds follow turns. The wind, torch crackle and distant sounds of each floor continue while you stand still.
+
+**Sound settings.** Choose **Sound** from the title screen or press **P** and choose **Sound** during a run. Adjust the master volume or use the eight individual sliders. Try lowering **Your steps** and **Ambience** to hear **Creature steps** more clearly. Each play button previews a category without spending a turn. **Mute all** keeps your mix, and **Reset** restores all sliders to 100%. Levels and mute are saved in this browser across runs.
 
 **Combat cues.** Watch for a raised sword, a crouch before a bite, or a flier banking into a dive. A landed swing catches briefly as sparks fly and the creature recoils. Fast enemies can strike twice in one turn. These animations cost no extra turns.
 
