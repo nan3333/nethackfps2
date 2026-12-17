@@ -1,4 +1,6 @@
-import { treasures, assortment, codices } from './loot.js'
+import { treasures, assortment, codices, bowRange } from './loot.js'
+import { defaultKeys } from './controls.js'
+import { inside, kingTurn } from './throne.js'
 export const floors = [
   'The Undercroft',
   'Salt Catacombs',
@@ -14,9 +16,46 @@ export const floors = [
   'Starless Sea',
 ]
 export const roles = {
-  Warden: { hp: 32, mp: 12, power: 2, magic: 0, kit: 'sword', armor: 'mail' },
-  Hexblade: { hp: 22, mp: 28, power: 0, magic: 5, kit: 'saber', armor: 'hide' },
-  Reaver: { hp: 28, mp: 16, power: 4, magic: 1, kit: 'axe', armor: 'hide' },
+  Warden: {
+    hp: 32,
+    mp: 12,
+    power: 3,
+    magic: 2,
+    kit: 'sword',
+    armor: 'mail',
+    growth: [6, 3],
+    trait: 'After a spell, your next melee hit restores 3 mana.',
+  },
+  Hexblade: {
+    hp: 18,
+    mp: 28,
+    power: 0,
+    magic: 6,
+    kit: 'saber',
+    armor: 'hide',
+    growth: [3, 2],
+    trait: 'Powerful spells. Recover an extra mana every four turns.',
+  },
+  Ranger: {
+    hp: 22,
+    mp: 10,
+    power: 2,
+    magic: 1,
+    kit: 'briar',
+    armor: 'hide',
+    growth: [4, 2],
+    trait: 'Bow shots deal 3 extra damage from two or more tiles away.',
+  },
+  Reaver: {
+    hp: 40,
+    mp: 8,
+    power: 5,
+    magic: 0,
+    kit: 'axe',
+    armor: 'hide',
+    growth: [6, 1],
+    trait: 'Every third melee hit with a weapon restores 2 health.',
+  },
 }
 // name, equipment slot or action, potency, weight, description
 export const items = {
@@ -41,6 +80,12 @@ export const items = {
   emberBook: ['Codex of embers', 'read', 0, 2, 'Teaches Fireball. Blast a foe and its neighbors.'],
   lifeBook: ['Codex of life', 'read', 0, 2, 'Teaches Healing. Restore up to 10 health.'],
   riftBook: ['Codex of rifts', 'read', 0, 2, 'Teaches Teleport. Blink up to five tiles ahead.'],
+  sunBook: ['Codex of dawn', 'read', 0, 2, 'Teaches Sun lance. Pierce a line of foes.'],
+  thornBook: ['Codex of thorns', 'read', 0, 2, 'Teaches Siphon. Steal health at close range.'],
+  glassBook: ['Codex of glass', 'read', 0, 2, 'Teaches Glass aegis. Absorb incoming blows.'],
+  lance: ['Sun lance', 'cast', 6, 0, 'Pierce up to three foes in a straight line, up to six tiles away.'],
+  siphon: ['Siphon', 'cast', 6, 0, 'Drain a foe within two tiles. Recover up to 5 health.'],
+  aegis: ['Glass aegis', 'cast', 5, 0, 'Absorb up to 9 enemy damage over four turns. Does not stack.'],
   wand: ['Wand of embers', 'zap', 16, 1, 'Burns a distant foe without spending mana.'],
   vial: ['Smoky vial', 'drink', 0, 1, 'Its effect is unknown. Drinking one reveals the batch.'],
   pearl: ['Clouded pearl', 'sell', 15, 1, 'Worth 15 gold at any merchant.'],
@@ -55,7 +100,7 @@ export const items = {
     0,
     'Blink up to five tiles ahead, past foes and traps. Walls and closed doors stop you.',
   ],
-  ice: ['Frost nova', 'cast', 7, 0, 'Freeze foes within three tiles for three turns.'],
+  ice: ['Frost nova', 'cast', 7, 0, 'Freeze nearby foes for three turns. The King resists repeated freezes.'],
 }
 export const foes = {
   goblin: ['Goblin', 10, 4, 12, 6],
@@ -75,7 +120,7 @@ export const foes = {
   sentinel: ['Brass sentinel', 25, 8, 9, 16],
   wasp: ['Amber hornet', 13, 5, 16, 15],
   ray: ['Abyssal ray', 21, 7, 13, 18],
-  king: ['The Cinder King', 80, 12, 12, 40],
+  king: ['The Cinder King', 108, 12, 12, 40],
 }
 // At range these residents mark the tile the hero is standing on.
 export const volleys = {
@@ -202,13 +247,19 @@ function floor(seed, d, mode, recruited, crown) {
     put(16, 23, 'gold', { value: 8 })
   } else put(13, 22, 'food')
   const exit = pick([0, 1, 2])
+  const arena = d === crown ? rooms[exit] : null
+  if (arena) {
+    arena.w = arena.h = 3
+    for (let x = arena.x - 3; x <= arena.x + 3; x++)
+      for (let z = arena.z - 3; z <= arena.z + 3; z++) carve(x, z)
+  }
   const { drops, stock, exclusive } = assortment(biome, rng(Math.imul(seed ^ d, 0x9e3779b1)))
   rooms.forEach(({ x, z, w, h }, i) => {
     if (i === 7) return
     if (i === exit) {
       if (d === crown) {
         spawn(x, z, 'king')
-        put(x, z - 1, 'throne')
+        put(x, z - 3, 'throne')
       } else put(x, z - 1, 'down')
     }
     if (i === 3) put(x, z, 'merchant', { stock, exclusive })
@@ -218,7 +269,7 @@ function floor(seed, d, mode, recruited, crown) {
       const randomKind = pick(pool)
       spawn(x, z, i === 4 || i === (d % 2 ? 0 : 2) ? pool[0] : randomKind)
     }
-    if (i !== 3 && i !== 5 && rand() < 0.15 + d * 0.07) {
+    if (rooms[i] !== arena && i !== 3 && i !== 5 && rand() < 0.15 + d * 0.07) {
       const secondary = pick(pool)
       spawn(x + w, z + h, secondary)
     }
@@ -230,9 +281,9 @@ function floor(seed, d, mode, recruited, crown) {
       inside: kind,
     })
     put(x + w, z - h, pick(['food', 'heal', 'gold', 'gold']), { value: 5 + d })
-    if (rand() < 0.65) put(x - w, z + h, 'trap', { hidden: true })
+    if (rooms[i] !== arena && rand() < 0.65) put(x - w, z + h, 'trap', { hidden: true })
   })
-  if (d >= 4) {
+  if (d >= 4 && !arena) {
     const guard = rooms[exit]
     spawn(guard.x - 1, guard.z, pool[0])
   }
@@ -240,6 +291,7 @@ function floor(seed, d, mode, recruited, crown) {
     const roll = rng(Math.imul(seed ^ d, 0x85ebca6b))
     const candidates = []
     for (const room of rooms) {
+      if (room === arena) continue
       if (room.x === start.x && room.z === start.z) continue
       const available = []
       for (let x = room.x - room.w; x <= room.x + room.w; x++)
@@ -255,14 +307,16 @@ function floor(seed, d, mode, recruited, crown) {
   }
   // Populate after loot and terrain so a seed gives the same dungeon on each setting.
   if (mode?.extra) {
-    const chambers = rooms.filter((_, i) => ![3, 5, 7].includes(i) && !(i === 6 && d === 1))
+    const chambers = rooms.filter(
+      (room, i) => room !== arena && ![3, 5, 7].includes(i) && !(i === 6 && d === 1)
+    )
     for (let i = 0; i < mode.extra; i++) {
       const room = pick(chambers)
       take(chambers, room)
       spawn(room.x + 1, room.z, pick(pool))
     }
   }
-  return { tiles, objects, mobs, rooms, seen }
+  return { tiles, objects, mobs, rooms, seen, arena }
 }
 export class Game {
   constructor(seed = Date.now() >>> 0, role = 'Warden', name = 'Aldric', difficulty = 'Normal') {
@@ -323,6 +377,22 @@ export class Game {
         (o) => !(o.kind === 'saber' && o.x === 13 && o.z === 21 && o.bonus === 1)
       )
     state.crownDepth ??= state.levels[8] || this.crowned ? 8 : (difficulties[state.difficulty]?.crown ?? 8)
+    const hall = state.levels[state.crownDepth]
+    const king = hall?.mobs.find((m) => m.kind === 'king')
+    if (king && !hall.arena) {
+      const throne = hall.objects.find((o) => o.kind === 'throne')
+      const room = hall.rooms?.find((r) => r.x === throne?.x && r.z === throne.z + 1)
+      if (room) {
+        hall.arena = room
+        hall.mobs = hall.mobs.filter((m) => m === king || !inside(room, m))
+        if (!inside(room, king)) {
+          // An older King could pursue the player into other rooms.
+          king.x = room.x
+          king.z = room.z
+          if (state.depth === state.crownDepth && !distance(state, king)) king.z++
+        }
+      }
+    }
     if (state.pet) {
       state.pet.kind = 'hound'
       state.pet.mode ??= 'defensive'
@@ -337,6 +407,20 @@ export class Game {
   }
   get weapon() {
     return this.equipped('hand')?.kind || 'fist'
+  }
+  get weaponRange() {
+    return bowRange[this.weapon] ?? (this.weapon === 'pike' ? 2 : 1)
+  }
+  get boss() {
+    if (!this.f.arena) return
+    const king = this.f.mobs.find((m) => m.kind === 'king')
+    if (king && (inside(this.f.arena, this.s) || (distance(this.s, king) === 1 && this.sight(this.s, king))))
+      return king
+  }
+  // Keep the duel inside the hall, including spells cast down a corridor.
+  canFight(m) {
+    if (!this.f.arena) return true
+    return m.kind === 'king' ? this.boss === m : !this.boss
   }
   get spells() {
     return [
@@ -356,14 +440,16 @@ export class Game {
   }
   get belt() {
     const slots = [this.weapon, this.spells.includes('ice') ? 'ice' : 'bolt', 'heal', 'ether', 'food']
-    for (let i = 1; i < 5; i++) {
+    while (slots.length < defaultKeys.length) slots.push(null)
+    for (let i = 1; i < slots.length; i++) {
       const kind = this.s.shortcuts?.[i]
       if (kind && this.usable.includes(kind)) slots[i] = kind
     }
     return slots
   }
   assign(slot, kind) {
-    if (!Number.isInteger(slot) || slot < 1 || slot > 4 || !this.usable.includes(kind)) return false
+    if (!Number.isInteger(slot) || slot < 1 || slot >= defaultKeys.length || !this.usable.includes(kind))
+      return false
     this.s.shortcuts ??= {}
     this.s.shortcuts[slot] = kind
     return true
@@ -372,7 +458,11 @@ export class Game {
     return this.s.pack.reduce((v, o) => v + items[o.kind][3] * (o.n || 1), 0)
   }
   get armor() {
-    return this.stat('body') + (this.wearing('anvil') ? 2 : 0) + (this.s.effects.ward ? 5 : 0)
+    return (
+      this.stat('body') +
+      (this.wearing('anvil') ? 2 : 0) +
+      (this.s.effects.ward ? 5 : this.s.effects.guard ? 3 : 0)
+    )
   }
   get capacity() {
     return 36 + roles[this.s.role].power * 3 + this.s.level + (this.wearing('scout') ? 12 : 0)
@@ -500,6 +590,7 @@ export class Game {
         const dx = m.x - s.x,
           dz = m.z - s.z
         return (
+          this.canFight(m) &&
           distance(m, s) <= range &&
           (dx * Math.sin(yaw) - dz * Math.cos(yaw)) / Math.hypot(dx, dz) > (range === 1 ? 0.71 : 0.9) &&
           this.sight(s, m) &&
@@ -524,7 +615,7 @@ export class Game {
     const s = this.s
     if (n <= 0) return
     s.hp = Math.max(0, s.hp - n)
-    this.event('hurt', { n })
+    this.event('hurt', { n, cause })
     this.say('You lose ' + n + ' HP · ' + cause)
     if (s.hp === 0) {
       if (this.wearing('coal')) {
@@ -567,15 +658,32 @@ export class Game {
     if (s.xp >= s.level * 16) {
       s.xp -= s.level * 16
       s.level++
-      s.max += 5
-      s.mana += 2
-      const health = 5 * s.level,
-        mana = (3 + Math.floor(roles[s.role].magic / 2)) * s.level
+      const [life, focus] = roles[s.role].growth
+      s.max += life
+      s.mana += focus
+      const health = Math.min(life, 5) * s.level,
+        mana = (s.role === 'Hexblade' ? 5 : 3) * s.level
       s.hp = Math.min(s.max, s.hp + health)
       s.mp = Math.min(s.mana, s.mp + mana)
       this.say('Level ' + s.level + '  ·  Recovered up to ' + health + ' HP and ' + mana + ' mana')
       this.event('level')
     }
+  }
+  strike(m) {
+    const { s, weapon: k } = this
+    if (!bowRange[k]) return this.melee(m)
+    const range = m ? distance(s, m) : bowRange[k]
+    const skill = s.practice[k] || 0
+    const burning = k === 'emberbow' && !!m && (skill + 1) % 3 === 0
+    this.event('shot', { kind: k, range, burning })
+    if (!m) return
+    s.practice[k] = skill + 1
+    // Bows trade melee power and on-hit gear for safe attacks at a distance.
+    const aim = s.role === 'Ranger' && range >= 2 ? 3 : 0
+    const bonus = burning ? 4 : k === 'yew' && range >= 4 ? 2 : 0
+    const damage =
+      2 + this.roll(this.stat('hand')) + Math.floor(s.level / 2) + Math.min(3, Math.floor(skill / 12))
+    this.hit(m, damage + aim + bonus, null, k)
   }
   melee(m) {
     const s = this.s,
@@ -595,7 +703,13 @@ export class Game {
       Math.floor(s.level / 2) +
       Math.min(4, Math.floor(skill / 10))
     const critical = this.roll(this.wearing('iris') ? 4 : 10) === 0
-    this.hit(m, critical ? damage * (k === 'needle' ? 3 : 2) : damage, null, k)
+    // A critical strike adds a bounded bonus even when gear and practice stack.
+    const extra = critical ? Math.min(k === 'needle' ? 16 : 11, damage * (k === 'needle' ? 2 : 1)) : 0
+    this.hit(m, damage + extra + (s.charged && k === 'khopesh' ? 4 : 0), null, k)
+    if (s.charged && s.role === 'Warden') s.mp = Math.min(s.mana, s.mp + 3)
+    delete s.charged
+    if (s.role === 'Reaver' && k !== 'fist' && s.practice[k] % 3 === 0) s.hp = Math.min(s.max, s.hp + 2)
+    if (k === 'crozier' && s.practice[k] % 3 === 0) s.effects.guard = 2
     if (this.wearing('magnet')) s.mp = Math.min(s.mana, s.mp + 2)
     if (k === 'rapier' && critical) s.hp = Math.min(s.max, s.hp + 5)
     if (k === 'reaper' && m.hp <= 0) s.hp = Math.min(s.max, s.hp + 4)
@@ -609,7 +723,9 @@ export class Game {
   }
   nearbyFoes(center, range) {
     return this.f.mobs
-      .filter((m) => m !== center && distance(m, center) <= range && this.sight(center, m))
+      .filter(
+        (m) => m !== center && this.canFight(m) && distance(m, center) <= range && this.sight(center, m)
+      )
       .sort((a, b) => distance(a, center) - distance(b, center))
   }
   add(o) {
@@ -668,7 +784,14 @@ export class Game {
         return false
       }
       let targets = []
-      if (k === 'healing') {
+      if (k === 'aegis') {
+        if (s.effects.aegis) {
+          this.say('Glass aegis still active')
+          return false
+        }
+        s.effects.aegis = 4
+        s.barrier = 9
+      } else if (k === 'healing') {
         const amount = Math.min(10, s.max - s.hp)
         if (!amount) {
           this.say('Already at full health')
@@ -685,7 +808,20 @@ export class Game {
         Object.assign(s, dest)
         this.event('blink', dest)
       } else {
-        targets = k === 'ice' || k === 'bell' ? this.nearbyFoes(s, 3) : [this.target(yaw, 6)].filter(Boolean)
+        if (k === 'lance') {
+          const [dx, dz] = dir(yaw)
+          for (let i = 1; i <= 6 && targets.length < 3; i++) {
+            const x = s.x + i * dx,
+              z = s.z + i * dz
+            if (!this.walk(x, z) || !this.clear(x - dx, z - dz, dx, dz)) break
+            const m = this.mob(x, z)
+            if (m && this.canFight(m)) targets.push(m)
+          }
+        } else
+          targets =
+            k === 'ice' || k === 'bell'
+              ? this.nearbyFoes(s, 3)
+              : [this.target(yaw, k === 'siphon' ? 2 : 6)].filter(Boolean)
         if (!targets.length) {
           this.say('No enemy in range')
           return false
@@ -693,17 +829,20 @@ export class Game {
       }
       if (action === 'cast') {
         s.mp -= this.spellCost(k)
+        s.charged = true
         if (this.wearing('eclipse')) s.hp = Math.min(s.max, s.hp + 1)
       } else this.consume(o)
       if (k === 'storm') targets.push(...this.nearbyFoes(targets[0], 3).slice(0, 2))
       if (k === 'fireball') targets.push(...this.nearbyFoes(targets[0], 1))
-      const bonus = roles[s.role].magic + s.level + (this.wearing('crownfire') ? 5 : 0)
+      const bonus = roles[s.role].magic + Math.ceil(s.level * 0.8) + (this.wearing('crownfire') ? 3 : 0)
       for (const m of targets) {
-        if (k === 'ice' || k === 'shard') m.frozen = Math.max(m.frozen || 0, k === 'ice' ? 4 : 5)
-        let base = action === 'zap' ? power : k === 'ice' ? 4 : k === 'fireball' ? 11 : 7
+        if (k === 'ice' || k === 'shard') m.frozen = Math.max(m.frozen || 0, k === 'ice' ? 3 : 5)
+        let base = action === 'zap' ? power : { ice: 3, fireball: 10, bolt: 6, lance: 5, siphon: 4 }[k]
         if (k === 'bell' && ['bones', 'wraith'].includes(m.kind)) base *= 2
         const damage = base + bonus
-        this.hit(m, k === 'fireball' && m !== targets[0] ? Math.floor(damage / 2) : damage, k)
+        if (k === 'siphon') s.hp = Math.min(s.max, s.hp + Math.min(5, Math.ceil(Math.min(damage, m.hp) / 2)))
+        const splash = (k === 'fireball' || k === 'storm') && m !== targets[0]
+        this.hit(m, splash ? Math.floor(damage / 2) : damage, k)
       }
       this.event('cast', { kind: k })
       return true
@@ -788,7 +927,7 @@ export class Game {
       const w = this.equipped('hand')
       if (w) w.bonus = (w.bonus || 0) + 1
       this.say('Restored, purified and blessed')
-      this.event('level')
+      this.event('blessing', { x, z })
     } else if (k === 'hound') {
       if (!s.pack.some((v) => ['food', 'meat'].includes(v.kind))) {
         this.say('The hound is hungry. Bring food.')
@@ -829,6 +968,8 @@ export class Game {
           id = key(a, b)
         if (visited.has(id) || !this.walk(a, b) || !this.clear(x, z, dx, dz)) continue
         if (m.x === a && m.z === b) {
+          if (m !== this.s.pet && this.f.arena && inside(this.f.arena, { x, z }) !== (m.kind === 'king'))
+            return
           const pet = this.s.pet
           // An invulnerable companion must never barricade a corridor.
           if (pet && pet !== m && pet.x === x && pet.z === z) Object.assign(pet, { x: m.x, z: m.z })
@@ -899,7 +1040,7 @@ export class Game {
   houndTargets(pet) {
     // Watching a nearby foe costs no turn and never grants permission to bite.
     const visible = this.f.mobs
-      .filter((m) => distance(pet, m) <= 4 && this.sight(pet, m))
+      .filter((m) => this.canFight(m) && distance(pet, m) <= 4 && this.sight(pet, m))
       .sort((a, b) => distance(a, pet) - distance(b, pet))
     const prey = visible.find(
       (m) => distance(this.s, m) <= 4 && (pet.mode === 'aggressive' || m.retaliateUntil >= this.s.turn)
@@ -946,6 +1087,7 @@ export class Game {
         queue.push(q)
         if (
           range >= 4 &&
+          !inside(f.arena, q) &&
           !this.sight(s, q) &&
           !this.mob(x, z) &&
           !at(f.objects, x, z) &&
@@ -970,6 +1112,13 @@ export class Game {
       n = Math.max(0, n - 2)
       if (!n) this.say('Pearl scales absorbed the blow')
     }
+    if (s.effects.aegis && n > 0) {
+      const blocked = Math.min(n, s.barrier)
+      n -= blocked
+      s.barrier -= blocked
+      this.say('Glass aegis blocked ' + blocked)
+      if (!s.barrier) delete s.effects.aegis
+    }
     this.hurt(n, cause)
     if (s.end) return false
     if (this.wearing('boiler')) this.hit(m, 2, 'boiler')
@@ -983,15 +1132,24 @@ export class Game {
     if (!s.hunger) this.hurt(1, 'Starvation')
     if (s.effects.poison && s.hp && !this.wearing('salt')) this.hurt(1, 'Venom')
     if (!s.hp) return
-    if (s.turn % 4 === 0) s.mp = Math.min(s.mana, s.mp + 1 + this.stat('neck'))
+    if (s.turn % 4 === 0)
+      s.mp = Math.min(s.mana, s.mp + 1 + Number(s.role === 'Hexblade') + this.stat('neck'))
     if (s.turn % (this.wearing('seedling') ? 5 : 10) === 0 && s.hunger > 40) s.hp = Math.min(s.max, s.hp + 1)
     this.houndTurn()
     // Venom and reflected damage can remove attackers during their own turns.
     for (const m of [...this.f.mobs]) {
+      if (!this.canFight(m)) {
+        delete m.aim
+        continue
+      }
       if (m.venom) {
         m.venom--
         this.hit(m, 2, 'fang')
         if (m.hp <= 0) continue
+      }
+      if (m.kind === 'king' && m.frozen) {
+        m.frozen = (m.thaw || 0) > s.turn ? 0 : 1
+        if (m.frozen) m.thaw = s.turn + 4
       }
       if (m.frozen) {
         delete m.aim
@@ -1002,6 +1160,10 @@ export class Game {
       if (!m.alert && distance(s, m) > 1) this.event('greet', { m })
       m.alert = true
       m.energy += foes[m.kind][3] * (s.effects.haste ? 0.5 : 1) * (this.load > this.capacity ? 1.5 : 1)
+      if (m.kind === 'king' && kingTurn(this, m)) {
+        if (s.end) return
+        continue
+      }
       // Telegraph for one whole player action. Fast and burdened turns
       // cannot both prime and fire, and a sidestep always beats the shot.
       const volley = volleys[m.kind]
@@ -1064,6 +1226,7 @@ export class Game {
       }
     }
     for (const k in s.effects) if (!--s.effects[k]) delete s.effects[k]
+    if (!s.effects.aegis) delete s.barrier
     this.reinforce()
     this.reveal()
   }
@@ -1085,7 +1248,7 @@ export class Game {
         z = s.z + dz,
         m = this.mob(x, z)
       if (!this.clear(s.x, s.z, dx, dz)) return []
-      if (m) this.melee(m)
+      if (m) this.strike(m)
       else if (this.tile(x, z) === '+') this.interact({ kind: 'door', x, z })
       else if (this.walk(x, z)) {
         if (s.pet?.x === x && s.pet.z === z) Object.assign(s.pet, { x: s.x, z: s.z })
@@ -1102,7 +1265,7 @@ export class Game {
       spent = true
     }
     if (type === 'swing') {
-      this.melee(this.target(yaw))
+      this.strike(this.target(yaw, this.weaponRange))
       spent = true
     }
     if (type === 'wait') spent = true
@@ -1121,9 +1284,9 @@ export class Game {
       spent = true
     }
     if (type === 'interact') spent = this.interact(this.nearby(yaw))
-    if (type === 'quick' && Number.isInteger(arg) && arg >= 1 && arg <= 4) {
+    if (type === 'quick' && Number.isInteger(arg) && arg >= 1 && arg < defaultKeys.length) {
       const k = this.belt[arg]
-      const o = items[k][1] === 'cast' ? { kind: k } : s.pack.find((v) => v.kind === k)
+      const o = items[k]?.[1] === 'cast' ? { kind: k } : s.pack.find((v) => v.kind === k)
       if (o) spent = this.use(o, yaw)
       else this.say('Slot empty')
     }
@@ -1176,6 +1339,9 @@ const prices = {
   emberBook: 20,
   lifeBook: 18,
   riftBook: 22,
+  sunBook: 19,
+  thornBook: 20,
+  glassBook: 18,
   wand: 16,
   sword: 8,
   saber: 12,

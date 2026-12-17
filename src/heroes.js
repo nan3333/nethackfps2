@@ -11,6 +11,9 @@ const gold = 0xe9ac4e,
   steel = 0x657387,
   leather = 0x5a3024,
   fur = 0xb28762
+const pine = 0x145140,
+  moss = 0x3d8054,
+  leaf = 0x90bd57
 const sides = [-1, 1]
 const blue = [0.15, 1.23, 1.7],
   amber = [1.52, 0.65, 0.13]
@@ -43,6 +46,27 @@ function headgear(role) {
         4
       )
     }
+  } else if (role === 'Ranger') {
+    // Folded hunting hood, a wrapped half mask and a pair of barred feathers.
+    b.rod([0, -0.197, -0.02], [0, 0.109, 0], 0.247, 0.216, pine, 4, 10)
+    b.rod([0, 0.092, 0], [0, 0.23, -0.108], 0.228, 0.121, moss, 4, 10)
+    b.rod([0, 0.198, -0.086], [0, 0.113, -0.348], 0.126, 0.016, pine, 4)
+    b.ball(0, -0.009, 0.147, 0.359, 0.333, 0.199, black, 4, 0, 0, 0, 1)
+    for (const s of sides) {
+      b.rod([s * 0.206, 0.029, 0.139], [0, 0.156, 0.236], 0.039, 0.044, moss, 4)
+      b.rod([s * 0.195, 0.047, 0.185], [0, 0.161, 0.261], 0.009, 0.012, leaf)
+      b.rod([s * 0.205, 0.057, 0.124], [s * 0.214, -0.175, 0.106], 0.036, 0.058, moss, 4)
+      b.box(s * 0.071, 0.023, 0.244, 0.082, 0.022, 0.018, [1.1, 1.7, 0.33], 2, 0, 0, s * 0.23)
+      b.rod([s * 0.151, -0.079, 0.141], [0, -0.053, 0.195], 0.063, 0.077, 0x4b281e, 3)
+      b.rod([s * 0.182, -0.109, 0.152], [0, -0.147, 0.193], 0.055, 0.068, pine, 4)
+    }
+    for (let i = 0; i < 2; i++) {
+      const x = 0.245 + i * 0.117,
+        y = 0.359 - i * 0.099
+      b.rod([0.165, 0.084, 0.027], [x, y, -0.099], 0.048, 0.001, i ? 0xe69932 : 0xf1d89d, 4, 5)
+      b.rod([0.155, 0.051, 0.092], [x, y, -0.092], 0.012, 0.002, 0x603528)
+    }
+    b.ball(0.178, 0.092, 0.15, 0.086, 0.085, 0.052, gold)
   } else if (role === 'Hexblade') {
     b.rod([0, -0.201, -0.02], [0, 0.118, 0], 0.249, 0.206, 0x2c2869, 4, 9)
     b.rod([0, 0.11, 0], [0, 0.294, -0.083], 0.214, 0.023, 0x403683, 4, 9)
@@ -83,8 +107,9 @@ export function heroModel(role, mat, display = true) {
   const { armor, kit } = roles[role]
   const mage = role === 'Hexblade',
     knight = role === 'Warden'
-  const cloth = mage ? 0x362579 : knight ? 0x9e201a : 0x533024
-  const trim = mage ? blue : gold
+  const ranger = role === 'Ranger'
+  const cloth = ranger ? pine : mage ? 0x362579 : knight ? 0x9e201a : 0x533024
+  const trim = ranger ? leaf : mage ? blue : gold
   const plinth = new Batch(),
     hips = new Batch(),
     back = new Batch()
@@ -105,7 +130,7 @@ export function heroModel(role, mat, display = true) {
   hips.box(0, 0.945, 0.298, 0.09, 0.05, 0.015, black)
   const tails = [],
     apron = new Batch()
-  if (mage || knight) {
+  if (mage || knight || ranger) {
     // Split cloth below the belt leaves the equipped armor visible from behind.
     for (const s of sides) {
       const strip = new Batch()
@@ -117,6 +142,36 @@ export function heroModel(role, mat, display = true) {
     apron.box(0, 0.665, 0.276, 0.191, 0.455, 0.039, cloth, 4, -0.121)
     apron.box(0, 0.576, 0.321, 0.026, 0.233, 0.015, trim)
     apron.box(0, 0.652, 0.319, 0.13, 0.027, 0.016, trim)
+  }
+  if (ranger) {
+    // Leather quiver and a fan of separately fletched arrows above the shoulder.
+    back.rod([-0.195, 0.873, -0.316], [0.24, 1.504, -0.331], 0.092, 0.124, 0x67301f, 3, 9)
+    for (const t of [0.08, 0.81, 0.98])
+      back.rod(
+        [-0.195 + 0.435 * t, 0.873 + 0.631 * t, -0.329],
+        [-0.18 + 0.435 * t, 0.896 + 0.631 * t, -0.329],
+        0.104 + t * 0.032,
+        0.104 + t * 0.032,
+        gold
+      )
+    for (let j = -2; j <= 2; j++) {
+      const x = 0.421 + j * 0.067,
+        y = 1.79 - Math.abs(j) * 0.033
+      back.rod([0.212 + j * 0.033, 1.451, -0.32], [x, y, -0.363], 0.012, 0.012, 0xf5d88a, 3)
+      back.rod(
+        [x - 0.08 - j * 0.014, y - 0.114, -0.361],
+        [x, y, -0.363],
+        0.016,
+        0.038,
+        j % 2 ? leaf : 0xf5d88a,
+        4,
+        4
+      )
+    }
+    back.rod([0, 1.366, 0], [0, 1.511, 0], 0.356, 0.228, pine, 4, 12)
+    back.rod([0, 1.409, 0], [0, 1.466, 0], 0.333, 0.286, moss, 4, 12)
+    back.ball(0, 1.392, 0.347, 0.101, 0.123, 0.059, gold)
+    back.ball(0, 1.392, 0.371, 0.056, 0.08, 0.044, leaf)
   }
   back.rod([0, 1.37, 0], [0, 1.57, 0], 0.147, 0.135, black, 4)
   const root = display ? plinth.mesh(mat) : new T.Group()
@@ -165,6 +220,20 @@ export function heroModel(role, mat, display = true) {
     fist.ball(...end, 0.214, 0.191, 0.179, 0x412a26, 3)
     for (let i = -1; i <= 1; i++)
       fist.box(end[0] + i * 0.048, end[1], end[2] + 0.069, 0.043, 0.116, 0.058, knight ? steel : 0x995934, 2)
+    if (ranger) {
+      for (let j = 0; j < 3; j++) {
+        arms.rod(
+          [s * (0.276 + 0.079 * j), 1.442 - j * 0.03, 0.117],
+          [s * (0.343 + 0.097 * j), 1.229 - j * 0.021, 0.141],
+          0.092,
+          0.004,
+          j % 2 ? pine : moss,
+          4,
+          5
+        )
+      }
+      sleeve.rod(elbow, end, 0.105, 0.079, pine, 4)
+    }
     if (role === 'Reaver')
       for (let i = 0; i < 6; i++) {
         const a = i * 0.4

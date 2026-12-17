@@ -1,7 +1,7 @@
 import { createScore } from './music.js'
 let score
-export function music(depth, quiet) {
-  score?.play(muted || !levels.music || !levels.master ? null : depth, quiet)
+export function music(depth, quiet, mood) {
+  score?.play(muted || !levels.music || !levels.master ? null : depth, quiet, mood)
 }
 let ctx,
   out,
@@ -51,8 +51,8 @@ const categories = {
   calls: ['idle', 'greet', 'attack', 'slain'],
   movement: ['move'],
   steps: ['step', 'jump', 'travel'],
-  combat: ['swing', 'hit', 'hurt', 'aim'],
-  spells: ['cast', 'study'],
+  combat: ['swing', 'shot', 'hit', 'hurt', 'aim', 'enrage'],
+  spells: ['cast', 'study', 'blessing'],
   items: ['equip', 'pickup', 'open', 'use'],
   menus: ['paper', 'start', 'crowned', 'level'],
 }
@@ -347,6 +347,9 @@ function swing(kind) {
       cleaver: 0.65,
       rime: 0.76,
       trident: 1.09,
+      pike: 1.32,
+      crozier: 0.61,
+      khopesh: 1.18,
       reaper: 0.81,
     }[kind] ?? 1
   const rate = jitter(weight)
@@ -456,6 +459,12 @@ export function sound(e, listener) {
   if (e.type === 'crackle') return crackle(sourceAt(e, listener, 0.37))
   if (e.type === 'move') return footfalls(e, listener)
   if (['idle', 'greet', 'attack', 'slain'].includes(e.type)) {
+    if (e.aim?.rite) {
+      const pitch = { fall: 96, tide: 62, bind: 196 }[e.aim.rite]
+      air(1850, 110, 0.42, 0.6, 0, 0.12, [-0.4, 0.4])
+      thump(1680, pitch, 0.64, 0.59, e.contact)
+      tone(pitch * 3, pitch * 0.6, 0.17, 0.64, e.contact, 0.012)
+    }
     const location = listener && e.m ? sourceAt(e, listener) : 0
     creatureSound(k || e.m?.kind || 'hound', e.type, location, 1, e.delay)
     return
@@ -466,7 +475,15 @@ export function sound(e, listener) {
       ring(e.pitch * 0.5, 0.082, 0.04, e.pan, 2.45)
       break
     case 'study': {
-      const root = { book: 392, emberBook: 220, lifeBook: 330, riftBook: 277 }[k]
+      const root = {
+        book: 392,
+        emberBook: 220,
+        lifeBook: 330,
+        riftBook: 277,
+        sunBook: 440,
+        thornBook: 247,
+        glassBook: 370,
+      }[k]
       air(340, 3450, 0.41, 1.13, 0.48, 0.83, [-0.5, 0.5], 2)
       for (const [i, ratio] of [1, 1.5, 2, 3, 4].entries())
         ring(root * ratio, 0.058, 0.59 + i * 0.175, 0.42 - i * 0.2, 0.95)
@@ -477,6 +494,7 @@ export function sound(e, listener) {
     case 'paper':
       return parchment(e.opening)
     case 'aim':
+      if (e.m?.aim?.rite) ring({ fall: 147, tide: 110, bind: 185 }[e.m.aim.rite], 0.126, 0, 0, 1.35)
       air(520, 2400, 0.24, 0.26, 0, 0.093)
       tone(260, 580, 0.075, 0.31, 0, 0.102)
       break
@@ -500,6 +518,16 @@ export function sound(e, listener) {
       tone(133, 43, 0.31, 0.23, 0.48)
       thump(1680, 190, 0.51, 0.28, 0.48)
       break
+    case 'shot': {
+      const pitch = k === 'yew' ? 142 : k === 'emberbow' ? 244 : 193
+      air(580, 1670, 0.22, 0.145, 0, 0.055)
+      tone(pitch * 0.51, pitch, 0.11, 0.15, 0, 0.08)
+      thump(3200, 312, 0.51, 0.098, 0.16)
+      tone(pitch * 2.7, pitch, 0.25, 0.22, 0.16, 0.003)
+      air(5300, 750, 0.34, 0.214, 0.166, 0.012, [0.28, -0.2])
+      if (e.burning) air(750, 165, 0.56, 0.45, e.contact, 0.013)
+      break
+    }
     case 'swing':
       swing(k)
       break
@@ -549,7 +577,13 @@ export function sound(e, listener) {
       }
       break
     case 'cast':
-      if (k === 'bolt' || k === 'storm') electric()
+      if (k === 'aegis' || k === 'lance' || k === 'siphon') {
+        const root = { aegis: 740, lance: 494, siphon: 196 }[k]
+        const end = k === 'siphon' ? 74 : root * 2
+        tone(root, end, 0.1, 0.36, 0, 0.016)
+        air(root * 2, end * 3, 0.22, 0.41, 0, 0.038, [-0.4, 0.4])
+        for (let i = 0; i < 4; i++) ring(root * (1 + i / 2), 0.044, 0.086 * i, i * 0.25 - 0.4, 0.64)
+      } else if (k === 'bolt' || k === 'storm') electric()
       else if (k === 'fireball') {
         // Ignition, rushing fire, then the low concussion and falling sparks.
         air(360, 1850, 0.56, 0.38, 0, 0.105, [-0.34, 0], 1.3, 3570)
@@ -608,6 +642,15 @@ export function sound(e, listener) {
       break
     case 'crowned':
       for (const [i, f] of [147, 220, 294, 349, 440, 587].entries()) ring(f, 0.116, i * 0.121, 0, 2.1)
+      break
+    case 'enrage':
+      thump(820, 54, 0.68, 1.15)
+      for (const f of [98, 147, 202]) ring(f, 0.075, 0.06, 0, 1.8)
+      break
+    case 'blessing':
+      air(430, 3700, 0.23, 1.54, 0, 0.72, [-0.5, 0.5])
+      for (const [i, f] of [220, 330, 440, 554, 659, 880, 1109, 1318].entries())
+        ring(f, 0.092, i * 0.139, 0.38 * Math.sin(i * 2), 1.65)
       break
     case 'level':
       for (const [i, f] of [294, 440, 587, 740].entries()) ring(f, 0.126, i * 0.095, 0, 1.12)

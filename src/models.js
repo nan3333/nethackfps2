@@ -1,6 +1,7 @@
 import { items } from './game.js'
 import { coffer } from './coffer.js'
-import { treasures, codices } from './loot.js'
+import { bowModel, drawingHand } from './bows.js'
+import { treasures, codices, bowRange } from './loot.js'
 import { specialWeapon, cuirass, charm } from './treasureModels.js'
 import { localModels } from './locals.js'
 import { joint, segment, beast, regalia } from './creatures.js'
@@ -99,7 +100,7 @@ export function hand(mat, kind) {
   const b = new Batch()
   const drink = ['heal', 'ether', 'vial'].includes(kind)
   const eat = ['food', 'meat'].includes(kind)
-  if (!drink && !eat) weapon(b, kind)
+  if (!drink && !eat && !bowRange[kind]) weapon(b, kind)
   b.rod([0.018, -0.06, -0.022], [0.152, -0.31, 0.21], 0.08, 0.137, 0x43251b, 3)
   b.rod([0.149, -0.294, 0.195], [0.405, -0.76, 0.43], 0.136, 0.167, 0x4d3028, 3)
   b.rod([0.148, -0.31, 0.207], [0.168, -0.346, 0.23], 0.141, 0.144, bronze)
@@ -122,6 +123,14 @@ export function hand(mat, kind) {
   b.rod([0.039, 0.014, 0.041], [-0.027, 0.081, 0.04], 0.036, 0.026, 0x73402c, 3)
   b.ball(0.013, 0.052, 0.065, 0.067, 0.053, 0.03, 0x956045, 3, 0, 0, -0.7)
   const result = b.mesh(mat)
+  if (bowRange[kind]) {
+    const bow = bowModel(mat, kind),
+      draw = drawingHand(mat)
+    bow.name = 'bow'
+    draw.name = 'draw'
+    draw.visible = false
+    result.add(bow, draw)
+  }
   if (eat) {
     const food = new Batch()
     meal(food, kind)
@@ -280,6 +289,12 @@ export function model(k, mat, across = false) {
   if (['goblin', 'knight', 'king', 'merchant'].includes(k)) return humanoid(b, k, mat)
   else if (['spider', 'newt', 'hound', 'wraith'].includes(k)) return beast(k, mat)
   else if (items[k]?.[1] === 'hand') {
+    if (bowRange[k]) {
+      const bow = bowModel(mat, k)
+      bow.rotation.set(0, 1.34, -0.72, 'ZXY')
+      bow.scale.setScalar(1.42)
+      return bow
+    }
     weapon(b, k)
     const m = b.mesh(mat)
     m.scale.setScalar(2.3)
@@ -324,7 +339,16 @@ export function model(k, mat, across = false) {
     b.box(-0.166, 0.335, 0.123, 0.015, 0.618, 0.021, gold)
     b.box(0.027, 0.335, 0.13, 0.256, 0.256, 0.023, gold, 2, 0, 0, 0.785)
     b.box(0.027, 0.335, 0.146, 0.212, 0.212, 0.022, black, 4, 0, 0, 0.785)
-    if (spell === 'fireball') {
+    if (spell === 'lance') {
+      b.rod([0.027, 0.226, 0.173], [0.027, 0.4, 0.173], 0.011, 0.011, color)
+      b.rod([0.027, 0.36, 0.173], [0.027, 0.45, 0.173], 0.048, 0, color)
+    } else if (spell === 'siphon') {
+      b.ball(0.027, 0.299, 0.173, 0.129, 0.129, 0.062, color)
+      b.rod([0.027, 0.307, 0.173], [0.027, 0.45, 0.173], 0.06, 0, color)
+    } else if (spell === 'aegis') {
+      b.box(0.027, 0.35, 0.169, 0.14, 0.115, 0.024, color)
+      b.rod([0.027, 0.317, 0.169], [0.027, 0.222, 0.169], 0.075, 0, color, 2, 4)
+    } else if (spell === 'fireball') {
       b.ball(0.027, 0.309, 0.171, 0.139, 0.137, 0.066, color)
       b.rod([0.027, 0.343, 0.169], [0.072, 0.444, 0.169], 0.051, 0, color)
     } else if (spell === 'teleport') {

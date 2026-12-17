@@ -1,6 +1,34 @@
 // One local set per depth. Name, slot/action, potency, weight, effect, price, glow.
+export const bowRange = { briar: 5, yew: 7, emberbow: 4 }
 export const treasures = {
-  needle: ['Thief’s needle', 'hand', 5, 2, 'Critical hits deal triple damage.', 11, 0xffd271],
+  briar: [
+    'Briar bow',
+    'hand',
+    6,
+    4,
+    'Shoot up to five tiles. A light hunting bow with a horn grip.',
+    14,
+    0x8cea72,
+  ],
+  yew: [
+    'Yew longbow',
+    'hand',
+    7,
+    6,
+    'Shoot up to seven tiles. Deal 2 extra damage from four tiles or farther.',
+    23,
+    0x7aeaff,
+  ],
+  emberbow: [
+    'Ember recurve',
+    'hand',
+    7,
+    5,
+    'Shoot up to four tiles. Every third hit burns for 4 extra damage.',
+    26,
+    0xff682b,
+  ],
+  needle: ['Thief’s needle', 'hand', 5, 2, 'Critical hits add double damage, up to 16 extra.', 11, 0xffd271],
   scout: ['Wayfarer coat', 'body', 2, 3, 'Deep pockets add 12 carry capacity.', 12, 0xc5e279],
   penny: ['Coinkeeper', 'ring', 0, 1, 'Gain 2 extra gold per pile picked up.', 9, 0xffc84d],
   wind: ['Seal of winds', 'read', 0, 1, 'Gain haste for 12 turns.', 8, 0x6effc9],
@@ -68,7 +96,7 @@ export const treasures = {
     'zap',
     12,
     1,
-    'Shock a distant foe and up to two others within 3 tiles of it.',
+    'Shock a foe and arc to two nearby foes for half damage.',
     17,
     0x69baff,
   ],
@@ -83,18 +111,29 @@ export const treasures = {
   iris: ['Watcher’s eye', 'ring', 0, 1, 'Raises melee critical chance from 10% to 25%.', 23, 0xff82d1],
   mirror: ['Pale mirror', 'read', 0, 1, 'Fully restores health and mana and clears poison.', 18, 0xe1acff],
 
-  reaper: ['Dusk sickle', 'hand', 11, 6, 'Restore 4 health on a melee kill.', 33, 0xcb60ff],
+  reaper: ['Dusk sickle', 'hand', 9, 6, 'Restore 4 health on a melee kill.', 33, 0xcb60ff],
   eclipse: ['Eclipse harness', 'body', 6, 9, 'Gain 1 health whenever you cast a mana spell.', 31, 0xc073ff],
   crownfire: [
     'King’s pyre',
     'ring',
     0,
     1,
-    'Add 5 damage to spells and magical attacks from the pack.',
+    'Add 3 damage to spells and magical attacks from the pack.',
     26,
     0xffb154,
   ],
   star: ['Void star', 'neck', 0, 1, 'Gain 3 melee damage while mana is full.', 23, 0x955eff],
+  pike: ['Gale pike', 'hand', 7, 6, 'Thrust up to two tiles with the attack button.', 19, 0x52f7ec],
+  crozier: ['Sun crozier', 'hand', 8, 7, 'Every third hit grants 3 armor for two turns.', 22, 0xffcd52],
+  khopesh: [
+    'Moon hook',
+    'hand',
+    8,
+    4,
+    'The first hit after casting a spell deals 4 extra damage.',
+    24,
+    0xdb87ff,
+  ],
 }
 
 export const codices = {
@@ -102,6 +141,9 @@ export const codices = {
   emberBook: { spell: 'fireball', color: 0xff7125, cover: 0x992a13 },
   lifeBook: { spell: 'healing', color: 0x60ffb0, cover: 0x136249 },
   riftBook: { spell: 'teleport', color: 0xcd81ff, cover: 0x572785 },
+  sunBook: { spell: 'lance', color: 0xffd95e, cover: 0x9f5213 },
+  thornBook: { spell: 'siphon', color: 0xff5687, cover: 0x731937 },
+  glassBook: { spell: 'aegis', color: 0x4cffe2, cover: 0x155554 },
 }
 
 const sets = [
@@ -125,8 +167,9 @@ const common = ['map', 'wand', 'vial', 'axe', 'ring', 'mail', 'pearl', 'amulet',
 export function assortment(depth, random) {
   const local = sets[depth - 1]
   const extras = [...common]
-  if (depth >= 2) extras.push('plate')
-  if (depth >= 3) extras.push('rune')
+  if (depth >= 2) extras.push('plate', 'pike')
+  if (depth >= 3) extras.push('rune', 'crozier')
+  if (depth >= 4) extras.push('khopesh')
   extras.push(...sets.slice(Math.max(0, depth - 3), depth - 1).flat())
   // Remixed late sets can share gear. Keep the specialty exclusive to the merchant.
   const pool = [...new Set(extras.filter((k) => !local.includes(k)))]
@@ -136,10 +179,16 @@ export function assortment(depth, random) {
   const drops = [...local.filter((k) => k !== exclusive), ...Array.from({ length: 5 }, () => draw(pool))]
   const stock = [...staples, ...featured, draw(pool.filter((k) => !staples.includes(k)))]
   // One codex per floor, with a second distinct title often on the trader's shelf.
-  const titles = ['lifeBook', 'emberBook']
-  if (depth >= 2) titles.push('book')
-  if (depth >= 3) titles.push('riftBook')
+  const titles = ['lifeBook', 'emberBook', 'glassBook']
+  if (depth >= 2) titles.push('book', 'sunBook')
+  if (depth >= 3) titles.push('riftBook', 'thornBook')
   drops[drops.length - 1] = draw(titles)
   if (random() < 0.7) stock[stock.length - 1] = draw(titles)
+  // Roll archery gear last so existing seeds retain their codices and local sets.
+  const bows = ['briar']
+  if (depth >= 2) bows.push('yew')
+  if (depth >= 4) bows.push('emberbow')
+  if (random() < 0.42) drops[3 + Math.floor(4 * random())] = draw(bows)
+  if (bows.length && !codices[stock.at(-1)] && random() < 0.6) stock[7] = draw(bows)
   return { drops, stock, exclusive }
 }

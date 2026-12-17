@@ -146,4 +146,116 @@ export function ironwork() {
       c.rotate(Math.PI / 2)
     }
   })
+  // Nine-slice bronze mount. The metal ends and garnets stay the same
+  // size when a caption stretches the central strip of dyed leather.
+  for (const steel of [false, true])
+    tile(steel ? 'steel' : 'mount', 48, (c, n) => {
+      const rect = (x, y, w, h, color) => {
+        c.fillStyle = color
+        c.fillRect(x, y, w, h)
+      }
+      for (let y = 0; y < n; y++) {
+        const edge = Math.min(y, n - 1 - y)
+        const cut = Math.max(0, 8 - edge)
+        const top = y < n / 2
+        rect(
+          cut,
+          y,
+          n - cut * 2,
+          1,
+          (steel
+            ? ['#100e11', top ? '#ddc38c' : '#735439', '#896243', '#392e2a', '#110e11', '#917552']
+            : ['#190e0d', top ? '#ffe69c' : '#85502a', '#af6935', '#4b2518', '#1f0d0b', '#d3924a'])[edge] ||
+            (steel ? '#231f22' : '#52201b')
+        )
+        if (edge < 6) continue
+        for (let x = 6; x < n - 6; x++) {
+          const fleck = random()
+          rect(
+            x,
+            y,
+            1,
+            1,
+            steel
+              ? edge < 9
+                ? '#171419'
+                : fleck < 0.18
+                  ? '#242126'
+                  : fleck > 0.79
+                    ? '#3e3735'
+                    : '#302c2d'
+              : edge < 9
+                ? '#351517'
+                : fleck < 0.18
+                  ? '#421820'
+                  : fleck > 0.79
+                    ? '#792d1e'
+                    : '#642119'
+          )
+        }
+        if (!steel && edge === 8) for (let x = 1; x < n; x += 4) rect(x, y, 2, 1, '#d7974f')
+      }
+      for (let side = 0; side < 2; side++) {
+        for (let y = 1; y < 47; y++) {
+          const x = Math.max(0, 8 - Math.min(y, 47 - y))
+          for (const [i, color] of [
+            '#1d0e0a',
+            '#fdce80',
+            '#ab6732',
+            '#633319',
+            '#1a0f0a',
+            '#bb803c',
+          ].entries())
+            rect(x + i, y, 1, 1, color)
+        }
+        if (steel) {
+          for (const y of [10, 37]) {
+            rect(6, y - 2, 5, 5, '#100f13')
+            rect(7, y - 1, 3, 3, '#956839')
+            rect(7, y - 1, 2, 1, '#eac58a')
+          }
+          c.translate(n, 0)
+          c.scale(-1, 1)
+          continue
+        }
+        for (const [r, hi, lo] of [
+          [9, '#180e0a', '#180e0a'],
+          [8, '#fff0ae', '#81421c'],
+          [6, '#c38446', '#573119'],
+          [5, '#310f0b', '#190c0a'],
+          [3, '#ffb146', '#db300e'],
+        ]) {
+          for (let j = -r; j <= r; j++) {
+            const d = r - Math.abs(j)
+            rect(9 - d, 24 + j, 2 * d + 1, 1, j < 0 ? hi : lo)
+          }
+        }
+        rect(8, 22, 2, 2, '#fffac3')
+        c.translate(n, 0)
+        c.scale(-1, 1)
+      }
+    })
+  // Low health gathers at the top and bottom. Poison creeps in from the
+  // sides so the two warnings stay distinct even when both are active.
+  for (const poison of [false, true]) {
+    tile(poison ? 'miasma' : 'wounds', 256, (c, n) => {
+      const pixels = c.createImageData(n, n)
+      for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) {
+          const u = Math.abs((2 * x + 1) / n - 1)
+          const v = Math.abs((2 * y + 1) / n - 1)
+          const edge = poison ? u : v
+          const along = poison ? y : x
+          const ripple = Math.sin(along * 0.17 + edge * 7) + 0.45 * Math.sin(along * 0.53)
+          const depth = edge + (poison ? v : u) ** 3 * 0.12 + ripple * 0.027
+          const glow = Math.max(0, (depth - 0.62) / 0.38) ** 2
+          const grain = random()
+          const alpha = Math.min(1, glow * (0.65 + 0.35 * grain))
+          const color = poison ? [78 + grain * 47, 171 + grain * 46, 30] : [171 + grain * 58, 16, 23]
+          pixels.data.set([...color, Math.round(alpha * 24) * 10], (y * n + x) * 4)
+        }
+      }
+      c.putImageData(pixels, 0, 0)
+    })
+  }
 }

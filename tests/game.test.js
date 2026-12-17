@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { bowRange } from '../src/loot.js'
 import assert from 'node:assert/strict'
 import { Game, dirs, key, start, roles, items } from '../src/game.js'
 
@@ -111,6 +112,20 @@ test('A full descent, boss fight and return can be completed with normal turns',
       s = g.s
     let returning = false
     for (let i = 0; i < 1400 && !s.end; i++) {
+      const aim = g.boss?.aim
+      if (aim?.rite === 'tide') {
+        g.act('jump')
+        continue
+      }
+      if (aim?.rite === 'fall') {
+        const side = dirs.find(
+          ([x, z]) => g.walk(s.x + x, s.z + z) && !g.mob(s.x + x, s.z + z) && g.clear(s.x, s.z, x, z)
+        )
+        if (side) {
+          g.act('step', Math.atan2(side[0], -side[1]))
+          continue
+        }
+      }
       const target = returning ? 'up' : s.depth === 8 ? 'crown' : 'down'
       let goal = g.f.objects.find((o) => o.kind === target) || g.f.mobs.find((o) => o.kind === 'king')
       // Surviving the return leg requires supplies and gear from the route.
@@ -127,6 +142,7 @@ test('A full descent, boss fight and return can be completed with normal turns',
             items[o.kind][2] + (o.bonus || 0) > g.armor &&
             g.load + items[o.kind][3] <= g.capacity) ||
           (items[o.kind]?.[1] === 'hand' &&
+            !!bowRange[o.kind] === (role === 'Ranger') &&
             !o.curse &&
             items[o.kind][2] + (o.bonus || 0) > g.stat('hand') &&
             g.load + items[o.kind][3] <= g.capacity)
@@ -156,15 +172,23 @@ test('A full descent, boss fight and return can be completed with normal turns',
         continue
       }
       const ranged = g.f.mobs.find(
-        (m) => Math.max(Math.abs(m.x - s.x), Math.abs(m.z - s.z)) <= 6 && g.sight(s, m)
+        (m) => Math.max(Math.abs(m.x - s.x), Math.abs(m.z - s.z)) <= 6 && g.canFight(m) && g.sight(s, m)
       )
+      if (role === 'Ranger' && ranged) {
+        const yaw = Math.atan2(ranged.x - s.x, s.z - ranged.z)
+        const target = g.target(yaw, g.weaponRange)
+        if (target && (Math.max(Math.abs(target.x - s.x), Math.abs(target.z - s.z)) >= 2 || s.mp < 4)) {
+          g.act('swing', null, yaw)
+          continue
+        }
+      }
       if (s.mp >= 4 && ranged) {
         const heading = Math.atan2(ranged.x - s.x, s.z - ranged.z)
         g.act('cast', 'bolt', heading)
         continue
       }
       const enemies = g.f.mobs.filter(
-        (m) => Math.max(Math.abs(m.x - s.x), Math.abs(m.z - s.z)) <= 1 && g.sight(s, m)
+        (m) => g.canFight(m) && Math.max(Math.abs(m.x - s.x), Math.abs(m.z - s.z)) <= 1 && g.sight(s, m)
       )
       if (enemies.length) {
         const m = enemies[0]
@@ -204,7 +228,7 @@ test('A full descent, boss fight and return can be completed with normal turns',
       }
     }
   console.log('Winning seeds', wins)
-  assert.equal(Object.keys(wins).length, 3)
+  assert.equal(Object.keys(wins).length, Object.keys(roles).length)
 })
 
 test('Melee, spellcasting and visibility respect a blocked corner', () => {

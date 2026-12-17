@@ -67,9 +67,11 @@ function note(ctx, output, time, pitch, span, volume, pan, voice) {
   }
 }
 
-function bar(ctx, output, depth, index, time) {
+function bar(ctx, output, depth, index, time, mood) {
   const [root, bpm, voice, bass, phrase] = scores[depth]
-  const beat = 60 / bpm
+  const chase = mood === 'escape'
+  const duel = mood === 'king' || mood === 'rage'
+  const beat = 60 / (chase ? 62 + bpm * 0.73 : duel ? (mood === 'rage' ? 128 : 100) : bpm)
   const i = index % 4,
     variation = Math.floor(index / 4) % 4
   const base = root + bass[i],
@@ -92,6 +94,17 @@ function bar(ctx, output, depth, index, time) {
     for (const t of voice === 'bell' ? [0] : [0, 1.5, 3]) sound(t, base, 0.86, t ? 0.025 : 0.044, 0, 'drum')
   }
   if (voice === 'glass' || voice === 'reed') sound(1, base + 19, 4, 0.013, 0.51, 'strings')
+  if (chase || duel) {
+    // Keep the floor melody and set the escape rhythm against its bass.
+    const line = duel ? [0, 7, 1, 7, 0, 12, 1, 7] : [0, 7, 12, 7, 3, 7, 12, 14]
+    for (const [j, pitch] of line.entries()) {
+      sound(j / 2, base + pitch, 0.62, j % 2 ? 0.017 : 0.027, j % 2 ? 0.32 : -0.32, duel ? 'iron' : 'lute')
+    }
+    for (const t of duel ? [0, 0.75, 2, 2.75, 3.5] : [0, 1.5, 2, 3.5])
+      sound(t, root - 7, 0.86, 0.046, 0, 'drum')
+    if (duel || i === 3) sound(0, root + 12, 3.8, 0.034, 0.24, 'bell')
+    if (mood === 'rage') for (const t of [1, 1.25, 3, 3.25]) sound(t, root, 0.38, 0.025, 0.15, 'drum')
+  }
   return 4 * beat
 }
 
@@ -106,15 +119,15 @@ export function createScore(ctx, bus) {
     return g
   }
   return {
-    play(depth, quiet = false) {
+    play(depth, quiet = false, mood) {
       const now = ctx.currentTime
-      if (current?.depth !== depth) {
+      if (current?.depth !== depth || current?.mood !== mood) {
         if (current) current.output.gain.setTargetAtTime(0, now, 0.36)
         current = null
         if (depth == null) return
         const output = line()
         output.gain.value = depth === scores.length - 1 ? 0.8 : 0
-        current = { depth, output }
+        current = { depth, output, mood }
         next = now + 0.04
         index = 0
       }
@@ -125,7 +138,7 @@ export function createScore(ctx, bus) {
       }
       // Restart a late bar after a suspended tab instead of queuing missed notes.
       if (next < now) next = now + 0.02
-      if (next < now + 0.38) next += bar(ctx, current.output, depth, index++, next)
+      if (next < now + 0.38) next += bar(ctx, current.output, depth, index++, next, mood)
     },
     preview(depth) {
       const output = line()

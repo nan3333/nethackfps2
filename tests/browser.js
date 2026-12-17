@@ -1,4 +1,5 @@
 import { treasures } from '../src/loot.js'
+import metadata from '../package.json' with { type: 'json' }
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
 import { preview } from 'vite'
@@ -54,7 +55,8 @@ try {
     assert(await tab.getByRole('heading', { name: 'NetHack FPS II' }).isVisible())
     assert(await tab.getByRole('button', { name: label }).isVisible())
     const { width, height } = tab.viewportSize()
-    for (const selector of ['.title-art', '.choices']) {
+    assert.equal(await tab.locator('.game-version').innerText(), 'v' + metadata.version)
+    for (const selector of ['.title-art', '.choices', '.game-version']) {
       const box = await tab.locator(selector).boundingBox()
       assert(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height)
     }
@@ -95,6 +97,53 @@ try {
   await play()
   await page.locator('.belt').waitFor({ timeout: 5000 })
   await shot('hall')
+  assert.equal((await page.locator('.belt .slot b').allTextContents()).join(''), '1234567890')
+  const checkBelt = async (tab) => {
+    const { width, height } = tab.viewportSize()
+    const zone = await tab.locator('#hud .location').boundingBox()
+    const help = await tab.locator('#hud .links button').boundingBox()
+    assert(help.y >= zone.y + zone.height - 1 && help.x < zone.x + zone.width, 'Help below zone at ' + width)
+    const map = await tab.locator('#mini').boundingBox()
+    assert(
+      map.x > width / 2 &&
+        map.y > height / 2 &&
+        Math.abs(width - map.x - map.width - (height - map.y - map.height)) < 1,
+      'Map anchored bottom right at ' + width
+    )
+    const touch = await tab.locator('#hud .touch').boundingBox()
+    if (touch) assert(touch.y + touch.height <= map.y - 10, 'Touch controls clear the map at ' + width)
+    const belt = await tab.locator('#hud .belt').boundingBox()
+    assert(belt.x >= 0 && belt.x + belt.width <= width, 'Hotbar fits at ' + width)
+    for (const selector of ['.vitals', '.links', '#mini']) {
+      const box = await tab.locator('#hud ' + selector).boundingBox()
+      assert(
+        box.y + box.height <= belt.y || box.x + box.width <= belt.x || box.x >= belt.x + belt.width,
+        selector + ' overlaps the hotbar at ' + width
+      )
+    }
+  }
+  for (const width of [320, 621, 831, 1051, 1181, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await checkBelt(page)
+  }
+  assert.deepEqual(await page.locator('.links kbd').allTextContents(), ['H'])
+  // Simulate the native Escape cooldown rejecting the first Resume.
+  await page.evaluate(() => {
+    const world = document.querySelector('#world')
+    world.requestPointerLock = () => {
+      delete world.requestPointerLock
+      document.dispatchEvent(new Event('pointerlockerror'))
+      return Promise.reject(new Error('Unlock cooldown'))
+    }
+    document.exitPointerLock()
+  })
+  await page.locator('#panel.menu[open]').waitFor({ timeout: 2500 })
+  await page.locator('#panel.menu .primary').click()
+  await page.waitForFunction(() => !!document.pointerLockElement)
+  await press('Escape')
+  assert(await page.locator('#panel.menu[open]').isVisible())
+  await page.locator('#panel.menu .primary').click()
+  await page.waitForTimeout(250)
   await press('p')
   await openMixer()
   await mixer.locator('[data-do=preview-combat]').click()
@@ -166,14 +215,16 @@ try {
     )
     await shot('class-' + role)
   }
-  await preview('Warden', /Iron longsword and Scale mail/, [32, 12, 3, 2, 0])
+  await preview('Warden', /Iron longsword and Scale mail/, [32, 12, 3, 3, 2])
   await page.locator('input[value=Veteran]').check()
   await page.locator('#hero').fill('Rowan')
   await page.locator('#seed').fill('6')
   await page.locator('[data-do=previous]').click()
-  await preview('Reaver', /Ash axe and Leather coat/, [28, 16, 1, 4, 1])
+  await preview('Reaver', /Ash axe and Leather coat/, [40, 8, 1, 5, 0])
   await page.keyboard.press('ArrowLeft')
-  await preview('Hexblade', /Glass saber and Leather coat/, [22, 28, 1, 0, 5])
+  await preview('Ranger', /Briar bow and Leather coat/, [22, 10, 1, 2, 1])
+  await page.keyboard.press('ArrowLeft')
+  await preview('Hexblade', /Glass saber and Leather coat/, [18, 28, 1, 0, 6])
   await page.locator('[data-do=next]').click()
   await page.keyboard.press('ArrowLeft')
   assert.deepEqual(await state(), beforePreview)
@@ -226,7 +277,62 @@ try {
     await page.waitForTimeout(250)
     await shot(name)
   }
+  const archer = new Game(29, 'Ranger')
+  archer.f.mobs = [{ kind: 'knight', x: 14, z: 19, max: 52, hp: 52, energy: 0, frozen: 8 }]
+  for (const k of ['briar', 'yew', 'emberbow']) {
+    archer.s.pack[0].kind = k
+    archer.s.practice[k] = 2
+    await loadScene('ranger-' + k, archer)
+    await page.keyboard.press('1')
+    await page.waitForTimeout(115)
+    await shot('ranger-draw-' + k)
+    await page.waitForTimeout(400)
+    const fired = await state()
+    assert.equal(fired.turn, 1)
+    assert.equal(fired.mp, archer.s.mp)
+    assert(fired.levels[1].mobs[0].hp < 52)
+  }
+  await press('v')
+  await page.waitForTimeout(450)
+  await page.keyboard.press('1')
+  await page.waitForTimeout(140)
+  await shot('ranger-third')
+  await press('v')
   const blade = new Game(42)
+  const beltTest = new Game(19)
+  beltTest.f.mobs = [{ kind: 'knight', x: 14, z: 21, hp: 48, max: 48, energy: 0 }]
+  await loadScene('empty-belt', beltTest)
+  await press('i')
+  await page.locator('[data-do=item5]').click()
+  await page.locator('[data-do=bind9]').click()
+  await press('i')
+  await press('0')
+  assert.equal((await state()).turn, 1)
+  assert.equal(await page.locator('[data-do=quick9]').getAttribute('title'), 'Empty')
+  await press('h')
+  const lastKey = page.locator('[data-hotkey="9"]')
+  assert.equal(await lastKey.locator('option[value=w]').count(), 0)
+  await lastKey.selectOption('q')
+  await page.locator('[data-mouse=headBob]').uncheck()
+  await page.locator('[data-mouse=left]').selectOption('9')
+  await page.reload({ waitUntil: 'networkidle' })
+  await play()
+  await press('h')
+  assert.equal(await lastKey.inputValue(), 'q')
+  assert.equal(await page.locator('[data-mouse=headBob]').isChecked(), false)
+  assert.equal(await page.locator('[data-mouse=left]').inputValue(), '9')
+  await page.locator('[data-mouse=left]').selectOption('0')
+  await page.locator('[data-mouse=headBob]').check()
+  await press('i')
+  await page.locator('[data-spell=bolt]').click()
+  await page.locator('[data-do=bind9]').click()
+  await press('i')
+  assert.equal(await page.locator('[data-do=quick9] b').textContent(), 'Q')
+  await press('q')
+  assert.equal((await state()).mp, 8)
+  await press('h')
+  await page.locator('[data-do=reset-keys]').click()
+  assert.equal(await lastKey.inputValue(), '0')
   blade.f.objects.push({ x: 14, z: 22, kind: 'saber' })
   blade.f.mobs = []
   await loadScene('saber-test', blade)
@@ -242,18 +348,20 @@ try {
   await loadScene('tide-fork', collection)
   await press('i')
   const portraits = await page.locator('.grid img').evaluateAll((images) => images.map((img) => img.src))
-  assert.equal(new Set(portraits).size, 32)
+  assert.equal(new Set(portraits).size, Object.keys(treasures).length)
   const previewGear = () => page.locator('.mirror canvas').getAttribute('aria-label')
   assert.match(await previewGear(), /Tide fork and a tunic/)
-  await page.locator('[data-do=item4]').click()
+  const inventoryItem = (kind) =>
+    page.locator('[data-do=item' + collection.s.pack.findIndex((o) => o.kind === kind) + ']')
+  await inventoryItem('fang').click()
   await shot('loot')
   await page.setViewportSize({ width: 390, height: 844 })
   await shot('pack-phone')
   await page.setViewportSize({ width: 1366, height: 768 })
   await page.locator('[data-do=use]').click()
-  assert((await state()).pack[4].on)
+  assert((await state()).pack.some((o) => o.kind === 'fang' && o.on))
   assert.match(await previewGear(), /Viper fang/)
-  await page.locator('[data-do=item1]').click()
+  await inventoryItem('scout').click()
   await page.locator('[data-do=use]').click()
   assert.match(await previewGear(), /Viper fang and Wayfarer coat/)
   await shot('equipped')
@@ -369,7 +477,7 @@ try {
   await play()
   await press('3')
   assert.equal((await state()).mp, 21)
-  assert.equal((await state()).levels[1].mobs[0].frozen, 3)
+  assert.equal((await state()).levels[1].mobs[0].frozen, 2)
   await press('2')
   assert.equal((await state()).mp, 17)
   assert.equal((await state()).turn, 2)
@@ -409,10 +517,11 @@ try {
   assert.equal((await state()).turn, 2)
   const wizard = new Game(3, 'Hexblade')
   wizard.f.mobs = [{ kind: 'knight', x: 14, z: 20, hp: 76, max: 76, energy: 0 }]
-  wizard.s.hp = 6
+  wizard.s.hp = 5
   wizard.s.learned = ['ice', 'fireball', 'healing', 'teleport']
   wizard.s.pack.push(...['book', 'emberBook', 'lifeBook', 'riftBook'].map((kind) => ({ kind })))
   await loadScene('mage', wizard)
+  assert(await page.locator('#shade.wounded:not(.critical)').isVisible())
   await press('i')
   for (const [id, slot] of [
     ['fireball', 2],
@@ -439,7 +548,8 @@ try {
     await page.waitForTimeout(560)
   }
   assert.equal((await state()).mp, 7)
-  assert.equal((await state()).hp, 16)
+  assert.equal((await state()).hp, 15)
+  assert.equal(await page.locator('#shade.wounded').count(), 0)
   assert.equal((await state()).z, 18)
   assert.equal((await state()).turn, 3)
   const walker = new Game(5)
@@ -548,7 +658,9 @@ try {
   await page.waitForTimeout(552)
   await shot('descending')
   await page.keyboard.press('w')
+  await page.keyboard.press('Escape')
   await page.waitForTimeout(2050)
+  assert(await page.locator('#panel.menu[open]').isVisible())
   assert.equal((await state()).depth, 3)
   assert.equal((await state()).turn, 1)
   fixture.enter(3)
@@ -606,10 +718,53 @@ try {
   assert.match(await page.locator('.receipt').textContent(), /Sold Crimson flask/)
   await page.locator('[data-do=wares]').click()
   assert.equal(await page.locator('[data-do=buy-heal]').count(), 0)
+  const shrine = new Game(4)
+  shrine.f.mobs = []
+  shrine.s.hp = 12
+  shrine.f.objects.unshift({ kind: 'altar', x: 14, z: 22 })
+  await loadScene('sanctuary', shrine)
+  await press('e')
+  await shot('blessing')
+  assert.equal((await state()).effects.ward, 15)
+  await page.waitForTimeout(550)
+  await shot('blessing-ward')
+  const additions = new Game(11, 'Hexblade')
+  additions.s.learned = ['lance', 'aegis', 'siphon']
+  additions.f.mobs = [21, 22].map((z) => ({
+    kind: 'knight',
+    x: 14,
+    z,
+    energy: 0,
+    max: 68,
+    hp: 68,
+    frozen: 9,
+  }))
+  for (const [i, weapon] of ['pike', 'crozier', 'khopesh'].entries()) {
+    additions.s.pack[0].kind = weapon
+    additions.assign(9, additions.s.learned[i])
+    await loadScene(weapon, additions)
+    await page.keyboard.press('0')
+    await page.waitForTimeout(175)
+    await shot('cast-' + additions.s.learned[i])
+    assert.equal((await state()).turn, 1)
+  }
   fixture.enter(8)
   const boss = fixture.f.mobs.find((o) => o.kind === 'king')
   Object.assign(fixture.s, { x: boss.x, z: boss.z + 1 })
   await loadScene('king')
+  await press('.')
+  assert.match(await page.locator('#warning').textContent(), /Cinderfall/)
+  await shot('king-windup')
+  await page.keyboard.press('a')
+  await page.waitForTimeout(223)
+  await shot('king-impact')
+  boss.hp = Math.floor(boss.max / 2)
+  await loadScene('king-phase', fixture)
+  await press('.')
+  await shot('king-enraged')
+  assert.match(await page.locator('#warning').textContent(), /Soul tithe/)
+  await press('1')
+  assert((await state()).log.some((line) => line.includes('averted')))
   const crownRun = new Game(14)
   crownRun.enter(7)
   crownRun.f.mobs = []
@@ -636,6 +791,7 @@ try {
   fixture.s.hp = 1
   fixture.s.effects.poison = 2
   await loadScene('final-turn')
+  assert(await page.locator('#shade.critical.poisoned').isVisible())
   await press('.')
   await page.locator('[data-do=scores]').click({ timeout: 2500 })
   assert.equal(await page.locator('.record').count(), 1)
@@ -664,6 +820,11 @@ try {
     await page.waitForURL(pathToFileURL(standalone).href, { timeout: 5000 })
     await play()
     await page.waitForSelector('.belt', { timeout: 5000 })
+    assert(
+      await page.evaluate(() =>
+        [...document.fonts].some((font) => font.family.includes('Jersey') && font.status === 'loaded')
+      )
+    )
     await press('w')
     assert.equal((await state()).turn, 1)
     await shot('standalone')
@@ -736,6 +897,8 @@ try {
   assert.equal(jumped.x, cast.x)
   assert.equal(jumped.z, cast.z)
   assert.deepEqual(jumped.practice, cast.practice)
+  await embedded.keyboard.press('Escape')
+  await embedded.locator('#panel.menu[open]').waitFor({ timeout: 2500 })
   await embedded.close()
   const phone = await browser.newPage({
     viewport: { width: 390, height: 844 },
@@ -756,6 +919,41 @@ try {
   await phone.waitForTimeout(490)
   assert.equal(await phone.evaluate(() => JSON.parse(localStorage.getItem('hollow-crown.run.1')).turn), 2)
   await phone.screenshot({ path: 'test-output/touch.jpg' })
+  await checkBelt(phone)
+  await phone.setViewportSize({ width: 667, height: 375 })
+  await checkBelt(phone)
+  await phone.screenshot({ path: 'test-output/touch-landscape.jpg' })
+  await phone.locator('#mini').tap()
+  await phone.locator('#fullmap').waitFor({ timeout: 3000 })
+  await phone.keyboard.press('Escape')
+  await phone.locator('.links button').tap()
+  await phone.locator('#panel.controls[open]').waitFor({ timeout: 3000 })
+  const duel = new Game(23, 'Hexblade')
+  duel.enter(duel.s.crownDepth)
+  const king = duel.f.mobs.find((m) => m.kind === 'king')
+  Object.assign(duel.s, { x: king.x, z: king.z + 2 })
+  king.nextRite = 'tide'
+  duel.act('wait')
+  await phone.addInitScript((s) => localStorage.setItem('hollow-crown.run.1', JSON.stringify(s)), duel.s)
+  await phone.reload({ waitUntil: 'networkidle' })
+  await play(phone)
+  for (const [width, height] of [
+    [667, 375],
+    [320, 640],
+    [390, 844],
+  ]) {
+    await phone.setViewportSize({ width, height })
+    await phone.waitForTimeout(200)
+    const label = await phone.locator('.sovereign span').boundingBox()
+    const warning = await phone.locator('#warning').boundingBox()
+    assert(label.y + label.height <= warning.y, 'King health must clear the warning at ' + width)
+  }
+  await phone.screenshot({ path: 'test-output/king-touch.jpg', quality: 93 })
+  await phone.locator('[data-do=jump]').tap({ timeout: 3000 })
+  await phone.waitForTimeout(320)
+  const afterJump = await phone.evaluate(() => JSON.parse(localStorage.getItem('hollow-crown.run.1')))
+  assert.equal(afterJump.turn, 2)
+  assert.equal(afterJump.hp, duel.s.hp)
   await phone.close()
   assert.deepEqual(errors, [])
   console.log(

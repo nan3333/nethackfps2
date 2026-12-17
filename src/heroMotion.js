@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { bowRange } from './loot.js'
+import { poseBow, drawAmount } from './bows.js'
 import { joint } from './creatures.js'
 
 const { smoothstep: ease, clamp, lerp } = T.MathUtils
@@ -56,9 +58,18 @@ export function solveLimb(upper, lower, tip, end, pole) {
   }
 }
 
-const spells = { fireball: 0xff7221, healing: 0x7affb6, teleport: 0xcd86ff, ice: 0x8bffff, shard: 0x91feff }
-const heavy = new Set(['axe', 'maul', 'cleaver', 'rime'])
-const thrust = new Set(['needle', 'fang', 'rapier', 'trident', 'fist'])
+const spells = {
+  lance: 0xffce49,
+  siphon: 0xff3261,
+  aegis: 0x4cffe2,
+  fireball: 0xff7221,
+  healing: 0x7affb6,
+  teleport: 0xcd86ff,
+  ice: 0x8bffff,
+  shard: 0x91feff,
+}
+const heavy = new Set(['axe', 'maul', 'cleaver', 'rime', 'crozier'])
+const thrust = new Set(['needle', 'fang', 'rapier', 'trident', 'fist', 'pike'])
 const pulse = (t, a, b, c, d) => ease(t, a, b) - ease(t, c, d)
 
 export function animateHero(rig, blade, t, m = {}) {
@@ -94,7 +105,7 @@ export function animateHero(rig, blade, t, m = {}) {
   const cast = motion === 'cast' ? elapsed : 1
   const gather = pulse(cast, 0, 0.066, 0.066, 0.135)
   const release = pulse(cast, 0.045, 0.134, 0.19, 0.41)
-  const inward = kind === 'healing' || kind === 'teleport'
+  const inward = kind === 'healing' || kind === 'teleport' || kind === 'aegis'
   const eating = motion === 'eat'
   const swallow = drink * Math.sin(useTime * 31)
   const crouch = 0.064 * hit + 0.038 * wind + 0.057 * release + 0.093 * reach + 0.069 * landing
@@ -222,6 +233,35 @@ export function animateHero(rig, blade, t, m = {}) {
     0,
     0.45 * drink
   )
+  if (bowRange[weapon]) {
+    const shot = motion === 'shot' ? elapsed : 1
+    const aim = pulse(shot, 0, 0.129, 0.215, 0.44)
+    const pull = drawAmount(shot)
+    const recoil = pulse(shot, 0.151, 0.198, 0.208, 0.339)
+    torso.rotation.y += 0.24 * aim
+    helm.rotation.y -= 0.2 * aim
+    right.point(
+      -0.485 + 0.208 * aim,
+      0.211 + 0.302 * aim - 0.112 * drink,
+      0.405 + 0.225 * aim - 0.055 * recoil
+    )
+    blade.rotation.set(0.087 * (1 - aim), 2.25 + 0.66 * aim, -0.14 + 0.24 * aim, 'YXZ')
+    const nock = poseBow(blade, weapon, shot, motion === 'shot' && shot <= 0.33)
+    if (aim > 0) {
+      // Solve the drawing wrist against the moving string in torso coordinates.
+      const goal = nock.clone().multiply(blade.scale).applyQuaternion(blade.quaternion)
+      goal.add(torso.worldToLocal(right.tip.getWorldPosition(v())))
+      const grip = ease(shot, 0, 0.085) - ease(shot, 0.185, 0.42)
+      left.point(
+        lerp(x, goal.x + 0.04, grip) + 0.16 * recoil,
+        lerp(y, goal.y, grip),
+        lerp(z, goal.z, grip) - 0.147 * recoil,
+        0,
+        0,
+        0.45 * pull
+      )
+    }
+  }
   if (m.climb) {
     for (const [i, arm] of [right, left].entries()) {
       const side = i ? 1 : -1

@@ -233,6 +233,30 @@ export function section(f, X, Z, seed, lamps, mat, depth, level = depth) {
       const room = f.rooms.find((q) => q.x === i && q.z === j)
       if (room && j !== 23) {
         const { w, h } = room
+        if (f.arena?.x === i && f.arena.z === j) {
+          // Brass compass rose set into the stone, split by four obsidian paths.
+          for (let n = 0; n < 32; n++) {
+            const a = (n * Math.PI) / 16
+            for (const r of [3.76, 4.3, 6.82]) {
+              const point = (angle) => [x + r * Math.cos(angle), 0.028, z + r * Math.sin(angle)]
+              b.rod(point(a), point(a + Math.PI / 16), 0.033, 0.033, n % 4 ? gold : [1.66, 0.19, 0.03], 2, 4)
+            }
+            if (n % 2 === 0)
+              b.box(
+                x + 4.02 * Math.cos(a),
+                0.03,
+                z + 4.02 * Math.sin(a),
+                0.27,
+                0.036,
+                0.27,
+                [1.7, 0.26, 0.03],
+                2,
+                0,
+                Math.PI / 4 - a,
+                0
+              )
+          }
+        }
         for (const s of [-1, 1]) {
           const px = x + s * (w * tile + 0.56),
             pz = z - (h - 0.5) * tile
@@ -289,7 +313,28 @@ export function scenery(k, b, across = false) {
       for (const x of [-1, -0.6, 0.6, 1]) board(x, y, 0, 0.075, 0.075, 0.32, gold, 2)
     }
     board(0, 1.55, 0, 0.26, 0.42, 0.37, gold, 2)
-  } else if (k === 'altar' || k === 'throne') {
+  } else if (k === 'throne') {
+    for (let i = 0; i < 3; i++)
+      b.box(0, 0.12 + 0.235 * i, 0, 3.36 - i * 0.43, 0.24, 2.36 - i * 0.42, steel, 3)
+    b.box(0, 1.04, 0, 1.86, 0.81, 1.32, 0x731421, 3)
+    b.box(0, 2.51, -0.54, 1.86, 2.6, 0.44, 0x4c1226, 3)
+    for (let i = -4; i <= 4; i++) {
+      const h = 4.85 - Math.abs(i) * 0.31
+      b.rod([i * 0.28, 0.64, -0.63], [i * 0.34, h, -0.65], 0.22, 0.04, gold, 2, 5)
+    }
+    for (const s of [-1, 1]) {
+      b.box(s * 0.98, 1.27, 0, 0.38, 1.25, 1.62, dark)
+      b.box(s * 0.98, 1.93, 0, 0.46, 0.12, 1.68, gold)
+      b.ball(s * 0.98, 2.16, 0.53, 0.48, 0.55, 0.48, [1.9, 0.14, 0.02], 2)
+      b.rod([s * 0.89, 1.57, -0.28], [s * 0.89, 3.88, -0.28], 0.085, 0.085, gold)
+    }
+    for (const [z, size, col] of [
+      [-0.24, 0.79, gold],
+      [-0.15, 0.55, dark],
+      [-0.06, 0.3, [2, 0.16, 0.017]],
+    ])
+      b.box(0, 2.87, z, size, size, 0.14, col, 2, 0, 0, 0.785)
+  } else if (k === 'altar') {
     for (const [w, h, y] of [
       [1.6, 0.23, 0.12],
       [1, 0.8, 0.6],

@@ -202,6 +202,10 @@ function biped(actor, motion) {
       s * (0.19 * raise - 0.27 * strike),
       blade && !claw ? 0.61 * wind - 0.23 * strike - 0.39 * follow : s * 0.19 * raise
     )
+    if (k === 'king') {
+      arm.rotation.x -= charge * (blade ? 1.19 : 0.34)
+      forearm.rotation.z += charge * (blade ? 0.76 : -0.32)
+    }
     const leg = legs[s],
       end = leg.end
     const lift = Math.max(0, s * stride)

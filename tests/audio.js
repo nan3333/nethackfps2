@@ -16,15 +16,37 @@ export async function checkSounds(browser) {
     { type: 'swing', kind: 'sword' },
     { type: 'swing', kind: 'saber' },
     { type: 'swing', kind: 'axe' },
-    ...['maul', 'rapier', 'reaper', 'cleaver', 'rime', 'fang', 'needle', 'trident'].map((kind) => ({
+    ...['briar', 'yew', 'emberbow'].map((kind) => ({
+      type: 'shot',
+      kind,
+      contact: 0.3,
+      burning: kind === 'emberbow',
+    })),
+    ...[
+      'maul',
+      'rapier',
+      'reaper',
+      'cleaver',
+      'rime',
+      'fang',
+      'needle',
+      'trident',
+      'pike',
+      'crozier',
+      'khopesh',
+    ].map((kind) => ({
       type: 'swing',
       kind,
     })),
     { type: 'step', kind: 'boot' },
     { type: 'open', kind: 'chest' },
-    ...['shard', 'storm', 'bell', 'healing', 'fireball', 'teleport'].map((kind) => ({ type: 'cast', kind })),
+    ...['shard', 'storm', 'bell', 'healing', 'fireball', 'teleport', 'lance', 'siphon', 'aegis'].map(
+      (kind) => ({ type: 'cast', kind })
+    ),
     { type: 'use', kind: 'heal', action: 'drink' },
     { type: 'cast', kind: 'bolt' },
+    { type: 'blessing', kind: 'altar' },
+    { type: 'enrage', kind: 'phase' },
     { type: 'travel', rope: true, ascending: true },
     { type: 'travel', rope: false, ascending: false },
   ]
@@ -116,7 +138,7 @@ async function checkSpace(page, src, rate, save) {
     async ({ src, rate, kinds }) => {
       const random = Math.random
       const listener = { x: 10, z: 10, yaw: 0, depth: 1 }
-      const render = async (event, yaw = 0, seconds = 0.6, depth = 1, mix = {}, methodsOnly=false) => {
+      const render = async (event, yaw = 0, seconds = 0.6, depth = 1, mix = {}, methodsOnly = false) => {
         let audio,
           seed = 315
         Math.random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
@@ -132,15 +154,15 @@ async function checkSpace(page, src, rate, save) {
         enable(false)
         // Exercise the AudioListener interface used by Firefox. A throw here
         // used to stop the animation loop on the very first frame with audio.
-        if(methodsOnly){
-          for(const key of ['positionX','positionZ','forwardX','forwardZ'])
-            Object.defineProperty(audio.listener,key,{value:undefined})
+        if (methodsOnly) {
+          for (const key of ['positionX', 'positionZ', 'forwardX', 'forwardZ'])
+            Object.defineProperty(audio.listener, key, { value: undefined })
         }
         const ears = { ...listener, yaw }
         ears.depth = depth
         listen(ears, true)
         for (const cue of event)
-          if (cue.type === 'score') music(cue.depth)
+          if (cue.type === 'score') music(cue.depth, false, cue.mood)
           else sound(cue, ears)
         const buffer = await audio.startRendering()
         URL.revokeObjectURL(url)
@@ -162,7 +184,7 @@ async function checkSpace(page, src, rate, save) {
       const right = move('knight', 1, 0)
       levels.right = measure(await render([right]))
       levels.turn = measure(await render([right], Math.PI))
-      levels.firefox = measure(await render([right], Math.PI,.6,1,{},true))
+      levels.firefox = measure(await render([right], Math.PI, 0.6, 1, {}, true))
       levels.wall = measure(await render([{ ...right, blocked: true }]))
       const clips = {
         music: { type: 'score', depth: 1 },
@@ -187,6 +209,17 @@ async function checkSpace(page, src, rate, save) {
       for (let depth = 0; depth <= 13; depth++) {
         if ((await sample([{ type: 'score', depth }], { ambience: 0 })) < 0.001)
           throw Error('Missing music ' + depth)
+      }
+      for (let depth = 1; depth <= 12; depth++) {
+        const regular = await sample([{ type: 'score', depth }], { ambience: 0 })
+        for (const mood of depth === 8 ? ['escape', 'king', 'rage'] : ['escape']) {
+          const alternate = await sample([{ type: 'score', depth, mood }], { ambience: 0 })
+          assertScore(alternate, regular, mood, depth)
+        }
+      }
+      function assertScore(sample, regular, mood, depth) {
+        if (!(sample > 0.001 && Math.abs(sample - regular) > 0.000001))
+          throw Error('Missing variation ' + mood + ' at ' + depth)
       }
       const all = Object.values(clips)
       if ((await sample(all, { master: 0 })) > 0.000001) throw Error('Master leaked audio')

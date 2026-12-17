@@ -82,10 +82,10 @@ test('Fang poison ticks exactly three times and Winter star freezes on every thi
     m = monster('knight')
   g.f.mobs = [m]
   g.act('swing')
-  assert.equal(m.hp, 53)
+  assert.equal(m.hp, 52)
   g.act('wait')
   g.act('wait')
-  assert.equal(m.hp, 49)
+  assert.equal(m.hp, 48)
   assert.equal(m.venom, 0)
   g.s.pack[0].kind = 'rime'
   for (let i = 0; i < 3; i++) g.act('swing')
@@ -99,7 +99,7 @@ test('Melee specialties cover heavy armor, splash damage, leech and critical bui
   g.f.mobs = [m, b, c]
   g.s.mp = 0
   g.act('swing')
-  assert.equal(m.hp, 51)
+  assert.equal(m.hp, 50)
   assert.equal(g.s.mp, 2)
   g.s.pack[0].kind = 'trident'
   g.act('swing')
@@ -111,7 +111,7 @@ test('Melee specialties cover heavy armor, splash damage, leech and critical bui
   f.roll = (n) => (n === 4 ? 0 : 1)
   f.f.mobs = [{ ...monster('goblin'), frozen: 3 }]
   f.act('swing')
-  assert.equal(f.f.mobs[0].hp, 36)
+  assert.equal(f.f.mobs[0].hp, 35)
   f.s.hp = 9
   f.s.pack[0].kind = 'rapier'
   f.act('swing')
@@ -164,9 +164,9 @@ test('Pack magic respects targeting, charges, ice, lightning and undead damage',
   g.f.mobs = [a, b, c]
   g.act('use', g.s.pack[1])
   assert.equal(g.s.pack.length, 1)
-  assert.deepEqual([a.hp, b.hp, c.hp], [42, 42, 42])
+  assert.deepEqual([a.hp, b.hp, c.hp], [42, 51, 51])
   use(g, 'bell')
-  assert.deepEqual([a.hp, b.hp, c.hp], [16, 26, 26])
+  assert.deepEqual([a.hp, b.hp, c.hp], [16, 35, 35])
   a.hp = 60
   use(g, 'shard')
   assert.equal(a.frozen, 4)
@@ -183,7 +183,7 @@ test('Spell costs, healing and kill bonuses can be combined', () => {
   g.s.pack[0].kind = 'tide'
   g.f.mobs[0].hp = 1
   g.act('swing')
-  assert.equal(g.s.mp, 4)
+  assert.equal(g.s.mp, 7) // Ebb ring plus the Warden's spell-to-melee bonus
   g.s.effects.poison = 4
   use(g, 'mirror')
   assert.equal(g.s.hp, g.s.max)
@@ -263,7 +263,7 @@ test('Spellbook entries persist independently of the pack and cast from differen
   assert.equal(g.s.turn, 1)
   const copy = new Game(3)
   copy.restore(JSON.parse(JSON.stringify(g.s)))
-  assert.deepEqual(copy.belt.slice(1), ['bolt', 'heal', 'ether', 'ice'])
+  assert.deepEqual(copy.belt.slice(1), ['bolt', 'heal', 'ether', 'ice', null, null, null, null, null])
   const mana = copy.s.mp
   copy.f.mobs = [monster('knight')]
   assert(copy.act('quick', 4).some((e) => e.type === 'cast' && e.kind === 'ice'))
@@ -304,6 +304,9 @@ test('Each codex appears on floors and at traders and teaches its spell once', (
     ['emberBook', 'fireball'],
     ['lifeBook', 'healing'],
     ['riftBook', 'teleport'],
+    ['sunBook', 'lance'],
+    ['thornBook', 'siphon'],
+    ['glassBook', 'aegis'],
   ]) {
     assert(shelf.has(title) && loot.has(title))
     assert(!g.assign(1, k))
@@ -319,8 +322,17 @@ test('Each codex appears on floors and at traders and teaches its spell once', (
   }
   const copy = new Game(5)
   copy.restore(JSON.parse(JSON.stringify(g.s)))
-  assert.deepEqual(copy.spells, ['bolt', 'ice', 'fireball', 'healing', 'teleport'])
-  assert.equal(copy.belt[1], 'teleport')
+  assert.deepEqual(copy.spells, [
+    'bolt',
+    'ice',
+    'fireball',
+    'healing',
+    'teleport',
+    'lance',
+    'siphon',
+    'aegis',
+  ])
+  assert.equal(copy.belt[1], 'aegis')
 })
 test('Fireball splashes only nearby foes with a clear line from the impact', () => {
   const g = arena()
@@ -338,9 +350,9 @@ test('Fireball splashes only nearby foes with a clear line from the impact', () 
   const events = g.act('cast', 'fireball', 0)
   assert.deepEqual(
     events.filter((e) => e.type === 'hit').map((e) => e.n),
-    [12, 6]
+    [13, 6]
   )
-  assert.deepEqual([a.hp, b.hp, c.hp, d.hp], [48, 54, 60, 60])
+  assert.deepEqual([a.hp, b.hp, c.hp, d.hp], [47, 54, 60, 60])
   assert.equal(g.s.mp, 6)
   g.act('cast', 'fireball')
   assert.equal(g.s.turn, 2)

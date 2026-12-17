@@ -1,4 +1,5 @@
 import { gild } from './lettering.js'
+import { actions, defaultKeys, moves, rebind, restoreKeys, shortcuts } from './controls.js'
 import { stageCombat } from './combatTiming.js'
 import { roll } from './scroll.js'
 import './style.css'
@@ -25,9 +26,23 @@ try {
   setVolumes(JSON.parse(localStorage.getItem(volumeKey)))
 } catch {}
 const mouseKey = 'hollow-crown.mouse.1'
-const mouse = { left: 0, right: 1, speed: 100, thirdPerson: false, zoom: 1 }
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+const controls = {
+  left: 0,
+  right: 1,
+  speed: 100,
+  thirdPerson: false,
+  zoom: 1,
+  hotkeys: defaultKeys,
+  headBob: !reducedMotion.matches,
+}
 let mouseMode = 'free'
+let unlockTime = -Infinity,
+  retryLock,
+  retryOnFailure = false,
+  capturedBefore = false
 let resumeLook = false
+let pausePending = false
 let pendingGame
 let game = new Game(),
   muted = false,
@@ -49,11 +64,13 @@ try {
   muted = localStorage.getItem('hollow-crown.mute') === '1'
   const prefs = JSON.parse(localStorage.getItem(mouseKey))
   for (const key of ['left', 'right']) {
-    if ([0, 1, 2, 3, 4].includes(prefs?.[key])) mouse[key] = prefs[key]
+    if (Number.isInteger(prefs?.[key]) && defaultKeys[prefs[key]]) controls[key] = prefs[key]
   }
-  mouse.thirdPerson = prefs?.thirdPerson === true
-  if ([1, 2, 3].includes(prefs?.zoom)) mouse.zoom = prefs.zoom
-  if (Number.isInteger(prefs?.speed) && prefs.speed >= 25 && prefs.speed <= 250) mouse.speed = prefs.speed
+  controls.hotkeys = restoreKeys(prefs?.hotkeys)
+  if (typeof prefs?.headBob === 'boolean') controls.headBob = prefs.headBob
+  controls.thirdPerson = prefs?.thirdPerson === true
+  if ([1, 2, 3].includes(prefs?.zoom)) controls.zoom = prefs.zoom
+  if (Number.isInteger(prefs?.speed) && prefs.speed >= 25 && prefs.speed <= 250) controls.speed = prefs.speed
 } catch {
   notify('Local save unavailable')
 }
@@ -72,7 +89,7 @@ function save() {
 }
 function refresh(events = []) {
   view.sync(game, events)
-  hud(game)
+  hud(game, controls.hotkeys)
   dirty = true
 }
 function menu(t = '', i = 0) {
@@ -104,16 +121,24 @@ function menu(t = '', i = 0) {
     panel.close()
     if (visible && paperWasOpen) roll(panel, false)
     dirty = true
-    if (resumeLook) captureMouse()
+    if (resumeLook) captureMouse(true)
     resumeLook = false
     return
   }
   const display = () =>
-    show(pendingGame ?? game, t, view.yaw, selected, muted, mouse, { onTitle, canResume, scores })
+    show(pendingGame ?? game, t, view.yaw, selected, muted, controls, { onTitle, canResume, scores })
   if (t === 'welcome' && paperWasOpen) return roll(panel, false, display)
   panel.inert = false
   display()
   if (!['welcome', 'new'].includes(t) && !paperWasOpen) roll(panel, true)
+}
+function pause() {
+  // Finish an in-progress turn (such as opening a chest) before showing the menu.
+  if (view.busy) {
+    pausePending = true
+    return
+  }
+  menu('menu')
 }
 function startPlaying() {
   onTitle = false
@@ -158,34 +183,54 @@ panel.addEventListener('input', (ev) => {
   if (volume) return updateMixer({ ...volumes(), [volume]: ev.target.valueAsNumber })
   if (ev.target.name === 'difficulty') return updateMode()
   if (ev.target.id === 'magic-choice') return bindSlot(1, ev.target.value)
+  if (ev.target.dataset.hotkey !== undefined)
+    return setHotkeys(rebind(controls.hotkeys, Number(ev.target.dataset.hotkey), ev.target.value))
   const key = ev.target.dataset.mouse
   if (!key) return
-  mouse[key] = Number(ev.target.value)
-  if (key === 'speed') panel.querySelector('output').value = mouse.speed + '%'
+  if (key === 'headBob') view.headBob = controls.headBob = ev.target.checked
+  else controls[key] = Number(ev.target.value)
+  if (key === 'speed') panel.querySelector('output').value = controls.speed + '%'
   saveControls()
 })
+function setHotkeys(hotkeys) {
+  controls.hotkeys = hotkeys
+  saveControls()
+  const page = panel.querySelector('.page-content') || panel.querySelector('.paper')
+  const scroll = page.scrollTop
+  const focus = document.activeElement.dataset.hotkey
+  menu('controls')
+  const next = panel.querySelector('.page-content') || panel.querySelector('.paper')
+  next.scrollTop = scroll
+  const target = focus === undefined ? '[data-do=reset-keys]' : '[data-hotkey="' + focus + '"]'
+  panel.querySelector(target).focus({ preventScroll: true })
+  if (!onTitle) {
+    hud(game, hotkeys)
+    dirty = true
+  }
+}
 function saveControls() {
   try {
-    localStorage.setItem(mouseKey, JSON.stringify(mouse))
+    localStorage.setItem(mouseKey, JSON.stringify(controls))
   } catch {
     notify('Control settings apply to this session only')
   }
 }
-view.zoomStep = mouse.thirdPerson ? mouse.zoom : 0
+view.zoomStep = controls.thirdPerson ? controls.zoom : 0
+view.headBob = controls.headBob
 function setView(step) {
   if (step === view.zoomStep) return
   if (!step) view.orbit.reset()
   const thirdPerson = step > 0
-  const changed = mouse.thirdPerson !== thirdPerson
+  const changed = controls.thirdPerson !== thirdPerson
   view.zoomStep = step
-  mouse.thirdPerson = thirdPerson
-  if (step) mouse.zoom = step
+  controls.thirdPerson = thirdPerson
+  if (step) controls.zoom = step
   saveControls()
   if (screen) menu(screen, selected)
-  else if (changed) notify(mouse.thirdPerson ? 'Third person' : 'First person')
+  else if (changed) notify(controls.thirdPerson ? 'Third person' : 'First person')
 }
 function toggleView() {
-  setView(mouse.thirdPerson ? 0 : mouse.zoom)
+  setView(controls.thirdPerson ? 0 : controls.zoom)
 }
 function action(type, arg) {
   const dressing =
@@ -217,6 +262,7 @@ function action(type, arg) {
   let delay = type === 'step' ? stepMs : 275
   if (type === 'jump') delay = 520
   if (events.some((e) => e.type === 'swing')) delay = 347
+  if (events.some((e) => e.type === 'shot')) delay = 445
   if (events.some((e) => e.type === 'pickup')) delay = 480
   if (events.some((e) => e.action === 'drink')) delay = 1040
   if (events.some((e) => e.action === 'eat')) delay = 790
@@ -262,10 +308,16 @@ function action(type, arg) {
     if (!muted) sound(e, e.m ? hearing(game, view, e.m) : undefined)
     if (e.m) nextCall = performance.now() + 4100
     if (e.type === 'text' && (!travel || e.msg !== floors[game.biome - 1])) notify(e.msg)
-    if (e.type === 'hurt')
+    if (e.type === 'hurt' && !reducedMotion.matches) {
+      const poison = e.cause === 'Venom'
+      const peak = poison ? 0.38 : Math.min(0.95, 0.48 + e.n / game.s.max)
       document
-        .querySelector('#blood')
-        .animate([{ opacity: 1 }, { opacity: 0 }], { duration: 550, delay: (e.delay ?? 0) * 1000 })
+        .querySelector(poison ? '#venom' : '#blood')
+        .animate([{ opacity: 0 }, { opacity: peak, offset: 0.09 }, { opacity: 0 }], {
+          duration: poison ? 690 : 490,
+          delay: (e.delay ?? 0) * 1000,
+        })
+    }
   }
   if (before && !travel && !game.s.end) playMovement(game, view, before, events)
   if (!travel) refresh(events)
@@ -303,19 +355,19 @@ function bindSlot(slot, kind, index = selected) {
   const item = game.s.pack[index]
   const hint = panel.querySelector('#belt-hint')
   if (slot === 0) {
-    if (items[item?.kind]?.[1] !== 'hand') return (hint.textContent = 'Only weapons fit slot 1.')
+    if (items[item?.kind]?.[1] !== 'hand') return (hint.textContent = 'The first slot is for weapons.')
     if (item.on) return (hint.textContent = 'Already equipped.')
     return action('use', item)
   }
   if (slot === null) delete game.s.shortcuts
   else if (!game.assign(slot, kind))
-    return (hint.textContent = 'Choose a consumable or a spell for slots 2–5.')
+    return (hint.textContent = 'Choose a consumable or a spell for these slots.')
   save()
-  hud(game)
+  hud(game, controls.hotkeys)
   dirty = true
   menu('character', index)
   panel.querySelector('#belt-hint').textContent =
-    slot === null ? 'Default shortcuts restored.' : 'Slot ' + (slot + 1) + ' · ' + items[kind][0]
+    slot === null ? 'Default items restored.' : controls.hotkeys[slot].toUpperCase() + ' · ' + items[kind][0]
 }
 let dragging
 function endDrag() {
@@ -333,8 +385,8 @@ panel.addEventListener('dragstart', (e) => {
   e.dataTransfer.setData('text/plain', items[kind][0])
   const weapon = items[dragging.kind][1] === 'hand'
   panel.querySelector('#belt-hint').textContent = weapon
-    ? 'Drop on 1 to equip · One turn'
-    : 'Drop on 2–5 to assign · Free'
+    ? 'Drop on the first slot to equip · One turn'
+    : 'Drop on any slot after the first · Free'
 })
 function dropSlot(e) {
   const slot = e.target.closest('.belt-editor .slot')
@@ -379,6 +431,7 @@ function look(x, z = 0) {
 function activate(cmd) {
   if (view.busy) return
   if (cmd === 'view') return toggleView()
+  if (cmd === 'reset-keys') return setHotkeys(defaultKeys)
   if (cmd === 'play') {
     if (canResume) return startPlaying()
     pendingGame = new Game()
@@ -465,7 +518,7 @@ function activate(cmd) {
   }
   if (cmd === 'left' || cmd === 'right') return look(((cmd === 'left' ? -1 : 1) * Math.PI) / 4)
   if (cmd === 'forward' || cmd === 'back') return action('step', view.yaw + (cmd === 'back' ? Math.PI : 0))
-  if (cmd === 'interact' || cmd === 'swing') return action(cmd)
+  if (cmd === 'interact' || cmd === 'swing' || cmd === 'jump') return action(cmd)
   menu(cmd === 'close' ? '' : cmd)
 }
 document.addEventListener('click', (ev) => {
@@ -484,18 +537,6 @@ panel.addEventListener('cancel', (ev) => {
 panel.addEventListener('close', () => {
   if (!panel.open && screen) menu()
 })
-const shortcuts = {
-  i: 'character',
-  c: 'character',
-  m: 'map',
-  j: 'journal',
-  p: 'menu',
-  h: 'controls',
-  '?': 'controls',
-  Escape: 'menu',
-  Tab: 'character',
-}
-const moves = 'wasd'
 function move() {
   const x = +keys.has('d') - keys.has('a'),
     z = +keys.has('w') - keys.has('s')
@@ -523,7 +564,11 @@ addEventListener('keydown', (ev) => {
   if (ev.repeat) return
   enable(muted)
   if (view.trip?.final && ['Escape', ' ', 'Enter'].includes(k)) return skipEnding()
-  if (k === 'Escape' && mouseMode !== 'free') return releaseMouse()
+  if (k === 'Escape') {
+    if (mouseMode === 'locked') unlockTime = performance.now()
+    ev.preventDefault()
+    return pause()
+  }
   if (view.busy) return
   if (screen === 'prologue' || (k === 'Tab' && screen)) return
   if (screen === 'new' && (k === 'ArrowLeft' || k === 'ArrowRight')) {
@@ -535,12 +580,9 @@ addEventListener('keydown', (ev) => {
   if (k === 'v') return toggleView()
   keys.add(k)
   if (moves.includes(k)) move()
-  if ('12345'.includes(k)) hot(+k - 1)
-  if (k === ' ') action('jump')
-  if (k === 'e') action('interact')
-  if (k === 'f') action('cast', 'bolt')
-  if (k === 'r') action('search')
-  if (k === '.') action('wait')
+  const slot = k.length === 1 ? controls.hotkeys.indexOf(k) : -1
+  if (slot >= 0) return hot(slot)
+  if (actions[k]) action(...actions[k])
 })
 addEventListener('keyup', (ev) => keys.delete(ev.key.length === 1 ? ev.key.toLowerCase() : ev.key))
 addEventListener('blur', () => {
@@ -556,6 +598,7 @@ addEventListener('resize', () => {
 })
 canvas.addEventListener('contextmenu', (ev) => ev.preventDefault())
 function releaseMouse() {
+  clearTimeout(retryLock)
   view.orbit.reset()
   if (mouseMode === 'free') return
   mouseMode = 'free'
@@ -567,11 +610,29 @@ function releaseMouse() {
 }
 function fallbackLook() {
   if (mouseMode !== 'pending' || screen) return
+  // Native Escape temporarily rejects even a user-initiated Resume. Retry
+  // that gesture once after the cooldown, never after blur or another menu.
+  if (capturedBefore) {
+    mouseMode = 'free'
+    if (retryOnFailure) {
+      const wait = Math.max(220, unlockTime + 1400 - performance.now())
+      mouseMode = 'retry'
+      retryLock = setTimeout(() => {
+        mouseMode = 'free'
+        if (document.hasFocus()) captureMouse()
+      }, wait)
+    } else {
+      first = dirty = true
+      notify('Click the dungeon to recapture the mouse')
+    }
+    return
+  }
   mouseMode = 'fallback'
-  notify('Mouse look limited to this window · Esc releases')
+  notify('Mouse look limited to this window · Esc pauses')
 }
-function captureMouse() {
+function captureMouse(resuming = false) {
   if (screen || mouseMode !== 'free') return
+  retryOnFailure = resuming
   mouseMode = 'pending'
   first = false
   dirty = true
@@ -587,8 +648,14 @@ document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement === canvas) {
     if (screen || mouseMode === 'free') return document.exitPointerLock()
     mouseMode = 'locked'
+    capturedBefore = true
+    clearTimeout(retryLock)
   } else if (mouseMode === 'locked') {
-    releaseMouse()
+    // Browsers can consume Escape without delivering a keydown. Intentional
+    // releases (dialogs, blur, ending) already changed mouseMode to free.
+    unlockTime = performance.now()
+    if (!screen && document.hasFocus()) pause()
+    else releaseMouse()
   }
 })
 // Accumulate small trackpad deltas. Keep each physical notch to a single stop.
@@ -621,20 +688,20 @@ canvas.addEventListener('pointerdown', (ev) => {
     if (game.s.turn === 0) notify('WASD move  ·  Space jump  ·  E interact  ·  H controls')
     return captureMouse()
   }
-  if (mouseMode === 'pending') return
-  if (ev.button === 2 && mouse.thirdPerson) return view.orbit.start(ev.timeStamp)
-  hot(ev.button === 0 ? mouse.left : mouse.right)
+  if (mouseMode === 'pending' || mouseMode === 'retry') return
+  if (ev.button === 2 && controls.thirdPerson) return view.orbit.start(ev.timeStamp)
+  hot(ev.button === 0 ? controls.left : controls.right)
 })
 addEventListener('mouseup', (ev) => {
   if (ev.button !== 2 || !view.orbit.press) return
   const tap = view.orbit.release(ev.timeStamp)
-  if (tap && !screen && !panel.open && !view.busy) hot(mouse.right)
+  if (tap && !screen && !panel.open && !view.busy) hot(controls.right)
 })
 // Some embedded browsers decline pointer lock. Still allow hands-free look
 // inside the window, keeping the cursor visible so its edges are apparent.
 addEventListener('mousemove', (ev) => {
   if (screen || (mouseMode !== 'locked' && mouseMode !== 'fallback')) return
-  const scale = 0.0028 * (mouse.speed / 100)
+  const scale = 0.0028 * (controls.speed / 100)
   if (view.orbit.press) return view.orbit.move(ev.movementX, ev.movementY, scale)
   look(ev.movementX * scale, ev.movementY * scale)
 })
@@ -675,6 +742,10 @@ function draw(time) {
     view.opening = null
     action('interact', true)
   }
+  if (pausePending && !view.busy) {
+    pausePending = false
+    if (!screen) pause()
+  }
   if (!screen && !view.busy) {
     nearbyCall(time)
     const x = +keys.has('ArrowRight') - keys.has('ArrowLeft'),
@@ -694,7 +765,17 @@ function draw(time) {
   ambience(game, view, time, !screen && !view.busy && !muted && !document.hidden)
   document.body.classList.toggle('orbiting', view.orbit.blend > 0)
   const score = onTitle ? 0 : view.town ? 13 : view.trip?.final ? null : game.biome
-  music(document.hidden ? null : score, !!screen && screen !== 'welcome')
+  const mood =
+    onTitle || view.town || view.trip?.final
+      ? undefined
+      : game.boss
+        ? game.boss.enraged
+          ? 'rage'
+          : 'king'
+        : game.crowned
+          ? 'escape'
+          : undefined
+  music(document.hidden ? null : score, !!screen && screen !== 'welcome', mood)
   const traveling = !!view.trip,
     reading = !!view.study
   view.render(onTitle ? backdrop : game, time / 1000, dt, onTitle)
@@ -703,7 +784,7 @@ function draw(time) {
   if (traveling && !view.trip) {
     ending.remove()
     document.body.classList.remove('climbing')
-    hud(game)
+    hud(game, controls.hotkeys)
     dirty = true
     if (game.s.end) menu('end')
   }

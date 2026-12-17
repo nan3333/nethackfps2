@@ -1,13 +1,18 @@
 // The rules have already resolved the turn. These offsets (seconds) only
 // schedule the poses, sounds, light and damage vignette for its events.
+export const arrowRelease = 0.16
 export const meleeContact = 0.13
 export function stageCombat(events) {
   const hits = new Map()
   const attacks = new Map()
   const counts = new Map()
   for (const e of events) if (e.type === 'attack') counts.set(e.m, (counts.get(e.m) ?? 0) + 1)
-  let blow, bite
+  let blow, bite, shot
   for (const e of events) {
+    if (e.type === 'shot') {
+      shot = e
+      e.contact = arrowRelease + 0.061 + e.range * 0.023
+    }
     if (e.type === 'attack') {
       const prior = attacks.get(e.m)
       // A flinch doubles as the windup for a counter. Fast creatures can
@@ -32,6 +37,7 @@ export function stageCombat(events) {
             : e.spell
               ? 0.12
               : meleeContact
+      if (shot && e.effect === shot.kind) e.delay = shot.contact
       if (e.source) bite = null
       hits.set(e.m, e)
     }

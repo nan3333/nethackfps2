@@ -2,7 +2,8 @@ import { openCodex, studyDuration } from './study.js'
 import { townSquare } from './town.js'
 import { followHero, Orbit } from './camera.js'
 import { heroModel } from './heroes.js'
-import { treasures, codices } from './loot.js'
+import { firstPersonBow, looseArrow } from './bows.js'
+import { treasures, codices, bowRange } from './loot.js'
 import { themes } from './themes.js'
 import { rig, advance, track, houndFacing, defeat, react, strikeAt } from './motion.js'
 import { swingTime } from './combatTiming.js'
@@ -11,6 +12,8 @@ import { materials } from './art.js'
 import { section, tile } from './dungeon.js'
 import { climbDuration, climbPose, grip, lantern } from './shaft.js'
 import { hand, model } from './models.js'
+import { blessing, coronation, royalMagic, spellTrace, tints } from './runes.js'
+import { rites } from './throne.js'
 import { forkedBolt, fadeBolt, spellEffect } from './magic.js'
 import { key, items, foes, rng, volleys } from './game.js'
 
@@ -278,10 +281,20 @@ export class View {
         continue
       }
       this.actors.delete(o)
+      a.disposeAura?.()
       const picked = events.find((e) => e.type === 'pickup' && e.o === o)
       if (!deaths.has(o)) a.material?.dispose()
       if (deaths.has(o)) this.effects.push(defeat(a, deaths.get(o)))
-      else if (picked && a.prize) {
+      else if (picked && o.kind === 'altar') {
+        this.effects.push({
+          g: a.g,
+          t: now,
+          duration: 1.45,
+          animate: (_, u) => {
+            a.g.position.y = -2.3 * T.MathUtils.smoothstep(u, 0.18, 1)
+          },
+        })
+      } else if (picked && a.prize) {
         this.scene.attach(a.prize)
         this.effects.push({ g: a.prize, t: now, picked, from: a.prize.position.clone() })
         this.effects.push({
@@ -342,13 +355,16 @@ export class View {
         loot,
         ...(living ? rig(body, o.x * 34 + o.z * 17) : {}),
       })
+      if (k === 'crown') coronation(this, this.actors.get(o))
     }
     if (events.some((e) => e.type === 'swing'))
       this.landed = events.some((e) => e.type === 'hit' && !e.spell && !e.source)
     for (const [o, a] of this.actors) if (a.kind === 'hound') a.watch = game.houndTargets(o).watch
     let launched = false
+    const shot = events.find((e) => e.type === 'shot')
+    let arrowTarget
     for (const e of events) {
-      if (['swing', 'pickup', 'use', 'cast', 'equip', 'open'].includes(e.type)) {
+      if (['swing', 'shot', 'pickup', 'use', 'cast', 'equip', 'open'].includes(e.type)) {
         this.start = now
         this.motion = e.type
         this.actionKind = e.kind
@@ -367,7 +383,15 @@ export class View {
         }
         this.foot *= -1
       }
-      if (e.type === 'cast' && ['healing', 'teleport'].includes(e.kind)) spellEffect(this, e.kind, now)
+      if (e.type === 'blessing') blessing(this, now, e)
+      if (e.type === 'enrage') royalMagic(this, now, e)
+      if (e.type === 'cast') {
+        if (e.kind === 'aegis') blessing(this, now)
+        else {
+          if (['healing', 'teleport'].includes(e.kind)) spellEffect(this, e.kind, now)
+          spellTrace(this, now, e.kind)
+        }
+      }
       if (e.type === 'jump') this.jumpStart = now
       if (e.type === 'use' && ['drink', 'eat'].includes(e.action)) {
         if (this.consumable) this.overlay.remove(this.consumable)
@@ -376,15 +400,21 @@ export class View {
         this.consumable = this.bank[e.kind + '-held'] ??= hand(this.mat.hand, e.kind)
         this.overlay.add(this.consumable)
       }
-      if (e.type === 'attack' && e.aim) this.volley(e, now + e.delay)
+      if (e.type === 'attack' && e.aim) {
+        if (e.aim.rite) royalMagic(this, now + e.delay, e)
+        else this.volley(e, now + e.delay)
+      }
       if (e.type === 'hit') {
         const impact = this.impact(e, now, e.spell)
+        if (shot && e.effect === shot.kind) arrowTarget = impact
+        if (e.spell) spellTrace(this, now, e.spell, impact)
         if (e.spell === 'fireball' && !launched) {
           launched = true
           spellEffect(this, 'fireball', now, impact)
         }
       }
     }
+    if (shot) looseArrow(this, shot, now, arrowTarget)
     this.nextWeapon = game.weapon
     if (traveled) this.equip()
   }
@@ -524,6 +554,7 @@ export class View {
       new T.PointsMaterial({
         size: spell ? 0.085 : 0.054,
         color:
+          tints[spell] ??
           treasures[spell || m.effect]?.[6] ??
           (spell === 'wand' || spell === 'fireball' ? 0xff5922 : spell ? 0x71dfff : 0xffb02e),
         transparent: true,
@@ -649,7 +680,9 @@ export class View {
     const overPit = this.f.objects.some((o) => o.kind === 'down' && o.x === s.x && o.z === s.z)
     cam.position.z +=
       (T.MathUtils.lerp(from.z, s.z, stride) * tile + (overPit ? 0.99 * stride : 0) - cam.position.z) * travel
-    cam.position.y = 1.58 + Math.sin(t * 1.7) * 0.009 - step * 0.016 + jump * 0.52 - landing * 0.07
+    const bob = this.headBob && !this.zoomStep && !trip ? step * (1 - jump) : 0
+    const breathing = this.headBob ? Math.sin(t * 1.7) * 0.009 : 0
+    cam.position.y = 1.58 + breathing - bob * 0.028 + jump * 0.52 - landing * 0.07
     const pick = this.motion === 'pickup' || this.motion === 'equip'
     const dip = Math.sin(clamp(tm / (pick ? 0.52 : 0.36)) * Math.PI)
     const swing = this.motion === 'swing' ? dip : 0
@@ -668,7 +701,11 @@ export class View {
         ? 0.231 * (1 - T.MathUtils.smoothstep(Math.abs(this.pitch + 0.025), 0.065, 0.47))
         : 0
     this.lowAim += (aim - this.lowAim) * (1 - Math.exp(-delta * (low ? 9 : 3)))
-    cam.rotation.set(this.pitch - this.lowAim - reach * 0.17, -this.yaw, swing * 0.018)
+    cam.rotation.set(
+      this.pitch - this.lowAim - reach * 0.17,
+      -this.yaw,
+      swing * 0.018 + bob * this.foot * 0.002
+    )
     if (title) {
       const portrait = cam.aspect < 1.1
       cam.position.set(
@@ -700,6 +737,12 @@ export class View {
       g.visible =
         Math.hypot(o.x - s.x, o.z - s.z) < 13 &&
         !(o.x === s.x && o.z === s.z && ['merchant', 'altar', 'throne', 'hound'].includes(k))
+      // Leave the King and his drop visible even if he backed onto the dais.
+      if (
+        k === 'throne' &&
+        (game.mob(o.x, o.z) || game.f.objects.some((v) => v.kind === 'crown' && v.x === o.x && v.z === o.z))
+      )
+        g.visible = false
       if (!g.visible) continue
       const dx = cam.position.x - o.x * tile,
         dz = cam.position.z - o.z * tile
@@ -716,16 +759,22 @@ export class View {
               : turn
         advance(a, t, delta, facing, o.frozen, !!o.aim)
         if (o.aim && !a.charge) {
-          a.charge = this.sprite(g, volleys[k][1], 1.9, 1.9, 1)
+          a.charge = this.sprite(g, rites[o.aim.rite]?.color ?? volleys[k][1], 1.9, 1.9, 1)
           a.charge.position.set(0, 1.45, 0.68)
           this.sprite(a.charge, 0xfffacd, 0.24, 0.24, 1)
         }
         if (a.charge) {
           a.charge.visible = !!o.aim
+          if (o.aim?.rite) {
+            a.charge.material.color.setHex(rites[o.aim.rite].color)
+            a.charge.position.set(-0.62, 2.4 + 0.12 * Math.sin(t * 6), 0.64)
+          }
           a.charge.scale.setScalar(1.92 + 0.38 * Math.sin(t * 12))
         }
       } else if (a.loot) {
-        body.position.y = (items[k]?.[1] === 'hand' ? 0.42 : 0.123) + Math.sin(phase) * 0.065
+        body.position.y =
+          (bowRange[k] ? 0.78 : k === 'crown' ? 0.56 : items[k]?.[1] === 'hand' ? 0.42 : 0.123) +
+          Math.sin(phase) * 0.065
         g.rotation.y = turn + Math.sin(t) * 0.32
         g.children[3].position.x = Math.sin(t * 2) * 0.19
       }
@@ -764,6 +813,7 @@ export class View {
     this.casting = active === this.chase && this.motion === 'cast' && tm <= 0.41
     if (this.casting) this.hero.palm.localToWorld(this.castSource.set(0, 0.082, 0.101))
     this.sparks(t)
+    for (const actor of this.actors.values()) if (actor.g.visible) actor.aura?.(t)
     this.effects = this.effects.filter(
       ({ g, t: start, picked, door, from, duration = 0.34, animate, material }) => {
         const a = clamp((t - start) / duration)
@@ -835,6 +885,30 @@ export class View {
         0.027 * step * this.foot +
         Math.sin(t * 1.42) * 0.012
     )
+    if (bowRange[this.held]) {
+      firstPersonBow(
+        a,
+        this.held,
+        this.motion === 'shot' ? tm : 1,
+        narrow,
+        reach + action,
+        0.006 * Math.sin(2.5 * t) - step * 0.016 + 0.038 * landing
+      )
+    } else if (swing) {
+      if (this.held === 'pike') {
+        a.position.x += 0.29 * slash
+        a.position.z -= 0.49 * slash
+        a.rotation.z -= 1.23 * slash
+        a.rotation.x -= 0.39 * slash
+      } else if (this.held === 'crozier') {
+        a.position.y += 0.18 * Math.sin(tm * 17) * swing
+        a.rotation.z -= 0.76 * slash
+        a.rotation.x -= 0.48 * slash
+      } else if (this.held === 'khopesh') {
+        a.rotation.y += 0.52 * slash
+        a.rotation.z += 0.48 * slash
+      }
+    }
     if (this.consumable) {
       const eat = this.motion === 'eat'
       const u = useTime

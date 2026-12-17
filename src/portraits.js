@@ -3,7 +3,7 @@ import { materials, Batch } from './art.js'
 import { heroModel } from './heroes.js'
 import { model } from './models.js'
 import { items } from './game.js'
-import { treasures, codices } from './loot.js'
+import { treasures, codices, bowRange } from './loot.js'
 
 // One small studio for the whole inventory. Cache stills for the grid and HUD.
 // The same faceted geometry and lighting as the first-person equipment.
@@ -72,7 +72,7 @@ function createStudio() {
     }
     mesh.position.set(0, 0, 0)
     mesh.rotation.x = 0.135
-    mesh.rotation.y = angle
+    mesh.rotation.y = angle + (bowRange[k] ? 1.43 : 0)
     const bounds = new T.Box3().setFromObject(mesh, true),
       size = bounds.getSize(new T.Vector3())
     mesh.position.copy(bounds.getCenter(new T.Vector3())).negate()

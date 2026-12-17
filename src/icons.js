@@ -71,6 +71,32 @@ export function icon(k) {
     pixel(15, 24, 3, 4, red)
     pixel(10, 27, 13, 2, red)
     dot(16, 28, 2, gold)
+  } else if (k === 'hood') {
+    const pine = '#174d3f',
+      moss = '#368356',
+      leaf = '#89be59'
+    for (let y = 2; y < 30; y++) {
+      const w = Math.min(13, Math.floor(Math.sqrt((y - 2) * 9)) + 2)
+      pixel(16 - w, y, 2 * w, 1, dark)
+      pixel(17 - w, y, 2 * w - 2, 1, y < 8 ? moss : pine)
+      const open = Math.min(9, Math.floor((y - 7) * 1.6))
+      if (open > 0) {
+        pixel(14 - open, y, open * 2 + 4, 1, leaf)
+        pixel(15 - open, y, open * 2 + 2, 1, moss)
+        pixel(16 - open, y, open * 2, 1, dark)
+      }
+    }
+    for (const s of [-1, 1]) {
+      line(15 + 7 * s, 14, 15 + 2 * s, 16, '#c3fc50', 2)
+      line(15 + 7 * s, 20, 15, 18, bronze, 3)
+      line(15 + 10 * s, 21, 15, 25, pine, 4)
+      line(15 + 12 * s, 23, 15, 26, moss, 2)
+      line(15 + 11 * s, 26, 15, 29, pine, 3)
+    }
+    line(24, 11, 28, 2, hi, 2)
+    line(25, 11, 30, 6, gold, 2)
+    dot(25, 11, 2, bronze)
+    dot(25, 10, 1, hi)
   } else if (k === 'helm') {
     const colors = {
       '#': '#160f17',
@@ -165,6 +191,29 @@ export function icon(k) {
     line(9, 3, 26, 11, gold, 3)
     line(3, 16, 20, 24, gold, 4)
     dot(18, 19, 4, red)
+  } else if (k === 'aegis') {
+    for (let i = 0; i < 24; i++) {
+      const w = Math.round(i < 4 ? 7 + i : 11 - 0.03 * (i - 4) ** 2)
+      pixel(16 - w, 4 + i, 2 * w + 1, 1, '#11bbac')
+      pixel(16 - w, 4 + i, w, 1, '#097671')
+      pixel(16 - w, 4 + i, 2, 1, '#95ffdd')
+      pixel(15 + w, 4 + i, 2, 1, '#95ffdd')
+    }
+    line(16, 5, 16, 24, white, 2)
+    line(9, 13, 23, 13, white, 2)
+  } else if (k === 'siphon') {
+    dot(16, 19, 10, '#8e103e')
+    for (let i = 0; i < 16; i++) line(16, 3, 8 + i, 18, i < 8 ? '#d61144' : '#ff4175')
+    dot(16, 19, 8, '#ff4175')
+    line(12, 16, 11, 20, '#ffdbb8', 2)
+    pixel(13, 22, 3, 2, white)
+  } else if (k === 'lance') {
+    line(4, 25, 26, 3, bronze, 4)
+    line(5, 25, 26, 4, hi, 2)
+    line(14, 8, 28, 3, gold, 2)
+    line(28, 3, 23, 17, gold, 2)
+    line(7, 16, 16, 25, white, 2)
+    dot(23, 9, 3, white)
   } else if (k === 'fireball') {
     for (const [x, y] of [
       [12, 4],
