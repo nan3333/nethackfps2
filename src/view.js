@@ -12,7 +12,7 @@ import { materials } from './art.js'
 import { section, tile } from './dungeon.js'
 import { climbDuration, climbPose, grip, lantern } from './shaft.js'
 import { hand, model } from './models.js'
-import { blessing, coronation, royalMagic, spellTrace, tints } from './runes.js'
+import { blessing, coronation, royalMagic, royalRush, royalTrail, spellTrace, tints } from './runes.js'
 import { rites } from './throne.js'
 import { forkedBolt, fadeBolt, spellEffect } from './magic.js'
 import { key, items, foes, rng, volleys } from './game.js'
@@ -67,6 +67,7 @@ export class View {
     this.renderer.autoClear = false
     this.mat = materials()
     this.scene = new T.Scene()
+    this.trail = royalTrail(this.scene)
     this.hands = [grip(this.mat.actor), grip(this.mat.actor)]
     for (const hand of this.hands) {
       hand.visible = false
@@ -401,6 +402,7 @@ export class View {
         const heading = Math.atan2(s.x - e.from.x, e.from.z - s.z)
         const change = continuing ? this.walk.heading - heading : 0
         this.walk = {
+          dodge: e.dodge,
           from: e.from,
           t: now,
           begin: continuing ? this.walk.begin : now,
@@ -427,7 +429,15 @@ export class View {
         this.overlay.add(this.consumable)
       }
       if (e.type === 'attack' && e.aim) {
-        if (e.aim.rite) royalMagic(this, now + e.delay, e)
+        if (e.aim.rite === 'charge') {
+          royalRush(this, now, e)
+          const move = this.actors.get(e.m)?.move
+          if (move) {
+            move.t = now + e.delay
+            move.duration = e.contact - e.delay
+            move.rush = true
+          }
+        } else if (e.aim.rite) royalMagic(this, now + e.delay, e)
         else this.volley(e, now + e.delay)
       }
       if (e.type === 'hit') {
@@ -695,8 +705,9 @@ export class View {
       cam = this.camera,
       tm = swingTime(t - this.start, this.motion === 'swing' && this.landed)
     // Track the moving point along a tile, instead of accelerating toward each new cell.
-    const stride = this.walk ? clamp(((t - this.walk.t) * 1000) / stepMs) : 1
+    const stride = this.walk ? clamp(((t - this.walk.t) * 1000) / (this.walk.dodge ? 300 : stepMs)) : 1
     const step = Math.sin(Math.PI * stride) ** 2
+    const dodge = this.walk?.dodge ? step : 0
     const from = this.walk?.from ?? s
     const travel = 1 - Math.exp(-delta * 32)
     const flight = clamp((t - this.jumpStart) / 0.48)
@@ -708,7 +719,8 @@ export class View {
       (T.MathUtils.lerp(from.z, s.z, stride) * tile + (overPit ? 0.99 * stride : 0) - cam.position.z) * travel
     const bob = this.headBob && !this.zoomStep && !trip ? step * (1 - jump) : 0
     const breathing = this.headBob ? Math.sin(t * 1.7) * 0.009 : 0
-    cam.position.y = 1.58 + breathing - bob * 0.028 + jump * 0.52 - landing * 0.07
+    cam.position.y =
+      1.58 + breathing - bob * 0.028 + jump * 0.52 - landing * 0.07 - (this.headBob ? 0.12 * dodge : 0)
     const pick = this.motion === 'pickup' || this.motion === 'equip'
     const dip = Math.sin(clamp(tm / (pick ? 0.52 : 0.36)) * Math.PI)
     const swing = this.motion === 'swing' ? dip : 0
@@ -758,12 +770,13 @@ export class View {
     dust.needsUpdate = true
     this.dust.frustumCulled = false
     const shrine = this.mat.uniforms.shrine.value
+    this.trail(game.boss?.aim, t)
     shrine.w = 0
     for (const [o, a] of this.actors) {
       const { body, g } = a,
         k = a.kind
       g.visible =
-        Math.hypot(o.x - s.x, o.z - s.z) < 13 &&
+        (k === 'king' || Math.hypot(o.x - s.x, o.z - s.z) < 13) &&
         !(o.x === s.x && o.z === s.z && ['merchant', 'altar', 'throne', 'hound'].includes(k))
       // Leave the King and his drop visible even if he backed onto the dais.
       if (
@@ -793,7 +806,12 @@ export class View {
             : target
               ? Math.atan2(target.x - o.x, target.z - o.z)
               : turn
-        advance(a, t, delta, facing, o.frozen, !!o.aim)
+        if (k === 'king') {
+          const resting = o.recovery && t >= (a.restAt ?? 0)
+          a.rest = T.MathUtils.damp(a.rest ?? 0, resting ? (o.stunned ? 1 : 0.68) : 0, 12, delta)
+          a.braced = T.MathUtils.damp(a.braced ?? 0, o.aim?.lane || a.move?.rush ? 1 : 0, 16, delta)
+        }
+        advance(a, t, delta, facing, o.frozen, !!o.aim && !o.aim.lane)
         if (o.aim && !a.charge) {
           a.charge = this.sprite(g, rites[o.aim.rite]?.color ?? volleys[k][1], 1.9, 1.9, 1)
           a.charge.position.set(0, 1.45, 0.68)
@@ -830,12 +848,13 @@ export class View {
         : 0
       const ramp = this.walk
         ? T.MathUtils.smoothstep(t - this.walk.begin, 0, 0.076) *
-          (1 - T.MathUtils.smoothstep(t - this.walk.t - stepMs / 1000, 0, 0.124))
+          (1 - T.MathUtils.smoothstep(t - this.walk.t - (this.walk.dodge ? 0.3 : stepMs / 1000), 0, 0.124))
         : 0
       active = this.playerView(game, t, delta, {
         stride: ramp * Math.cos(direction),
         strafe: ramp * Math.sin(direction),
         phase: Math.PI * (stride + (this.foot > 0 ? 1 : 0)),
+        dodge,
         jump,
         landing,
         reach,
@@ -868,7 +887,6 @@ export class View {
       }
     )
     const lamps = this.mat.uniforms.lamps.value
-    const bounce = this.mat.uniforms.bounce.value.setScalar(0)
     const dist = ([x, , z]) => (x - cam.position.x) ** 2 + (z - cam.position.z) ** 2
     this.lights.sort((a, b) => dist(a) - dist(b))
     const cutoff = this.lights[lamps.length]
@@ -879,10 +897,6 @@ export class View {
       const distance = Math.hypot(cam.position.x - loc[0], cam.position.z - loc[2])
       const intensity = T.MathUtils.smoothstep(radius - distance, 0, 3.6) * firelight(t, loc[0], loc[2])
       light.set(...loc, intensity)
-      bounce.addScaledVector(
-        this.mat.uniforms.lampColor.value,
-        intensity * Math.max(0, 0.32 / (2 + distance ** 2) - 0.009)
-      )
     })
     this.torches.forEach(({ children, position, visible }) => {
       if (!visible) return
@@ -914,7 +928,8 @@ export class View {
         Math.sin(t * 2.5) * 0.006 -
         0.06 * slash -
         0.31 * reach -
-        step * 0.016 +
+        step * 0.016 -
+        0.12 * dodge +
         0.038 * landing -
         0.055 * Math.sin(2 * Math.PI * flight) +
         0.063 * action,
@@ -990,6 +1005,7 @@ export class View {
     r.clear()
     r.render(this.scene, active)
     if (!title && (active === cam || this.study)) {
+      this.mat.uniforms.handToWorld.value.copy(active.matrixWorld)
       r.clearDepth()
       r.render(this.overlay, this.eye)
     }

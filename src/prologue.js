@@ -1,47 +1,184 @@
 import { ink } from './lettering.js'
-// A two-ink woodcut. Unprinted windows and the bell arch show the page through them.
-const engraving = `<svg aria-hidden="true" class="belfry" viewBox="0 0 460 130" fill="currentColor">
-  <defs>
-    <path id="fir" d="M0 0l-6 20 3-2-7 16 5-2-9 15 10-3-1 8h10l-1-8 10 3-9-15 5 2-7-16 3 2z"/>
-    <g id="grove">
-      <use href="#fir" transform="translate(0 44) scale(.67)"/>
-      <use href="#fir" transform="translate(14 41) scale(.91)"/>
-      <use href="#fir" transform="translate(32 25) scale(1.2)"/>
-      <use href="#fir" transform="translate(49 40) scale(.85)"/>
-      <use href="#fir" transform="translate(60 21) scale(1.22)"/>
-    </g>
-    <path id="spire" fill-rule="evenodd" d="M-9 73V34l-3-3L0 0 12 31 9 34v39z M-2 35v10h4V35l-2-3z"/>
-    <path id="rook" d="M-11 0Q-5-1 0 3Q4-3 12-4Q5-1 1 6z"/>
-  </defs>
-  <circle cx="256" cy="60" r="44" fill="#9b301b" opacity=".86"/>
-  <path d="M36 87L142 34l28 22 31-9 75 36 58-46 53 40 53 20H35z" opacity=".19"/>
-  <path d="M76 78l89-35 30 33 24-20 37 28 53-32 12 7 29-13 63 47H65z" opacity=".25"/>
-  <use href="#grove" transform="translate(91 35) scale(.66)" opacity=".56"/>
-  <use href="#grove" transform="translate(387 26) scale(-.78 .78)" opacity=".56"/>
-  <use href="#rook" transform="translate(306 25) scale(.76)"/>
-  <use href="#rook" transform="translate(325 14) scale(.46)"/>
-  <use href="#rook" transform="translate(323 31) scale(.4)"/>
-  <use href="#spire" transform="translate(172 19)"/>
-  <use href="#spire" transform="translate(277 37) scale(.74)"/>
-  <path d="M122 99l15-12 8-15 12-4 4 7h28V55l16-12 26 22 34 3 16 13 14-8 18 19 35 9z"/>
-  <path fill-rule="evenodd" d="M207 93V41h-5l11-18 10-9V3h3v11l12 9 11 18h-6v50z
-    M215 68h20V47q-1-10-10-15-9 5-10 15z"/>
-  <path d="M224 31h2v11q6 2 6 10l3 6h-20l3-6q0-8 6-10zM222 60h6q-3 7-6 0"/>
-  <use href="#grove" transform="translate(29 4) scale(1.15)"/>
-  <use href="#grove" transform="translate(436 3) scale(-1.13 1.13)"/>
-  <path d="M2 100l41-22 13 8 19-5 40 12 59-15 86 2 71 14 51-16 20 7 20-8 36 25-93-1 31 5-137 5-27 13-30-13-123-6 22-3z"/>
-  <path d="M20 105l125 7-80-2zm421-1-127 9 82-3zM131 115l80 2-39 4zm199 0-69 3 31 3z"/>
-  <path d="M216 115h33m-31-6h27m-25-6h22m-20-5h17m-15-5h13m-11-5h9" fill="none" stroke="#f2c681" stroke-width="2"/>
-</svg>`
+
+// Print the skyline in whole pixels, leaving the parchment visible between the layers.
+let print
+function belfry() {
+  if (print) return print
+  const canvas = document.createElement('canvas')
+  canvas.width = 184
+  canvas.height = 52
+  const c = canvas.getContext('2d')
+  const dark = '#45200e'
+  const cut = '#ffeac1'
+  const rect = (x, y, w, h, color = dark) => {
+    c.fillStyle = color
+    c.fillRect(x, y, w, h)
+  }
+  const ridge = (points, bottom, color) => {
+    for (let i = 1; i < points.length; i++) {
+      const [x, y] = points[i - 1]
+      const [end, height] = points[i]
+      for (let j = x; j < end; j++) {
+        const top = Math.round(y + ((height - y) * (j - x)) / (end - x))
+        rect(j, top, 1, bottom - top, color)
+      }
+    }
+  }
+  for (let y = -17; y <= 17; y++) {
+    const w = Math.round(Math.sqrt(17 * 17 - y * y))
+    rect(102 - w, 24 + y, 2 * w + 1, 1, '#a1442c')
+  }
+  ridge(
+    [
+      [12, 38],
+      [55, 14],
+      [68, 23],
+      [80, 19],
+      [111, 34],
+      [134, 14],
+      [159, 32],
+      [173, 39],
+    ],
+    39,
+    '#45200e36'
+  )
+  ridge(
+    [
+      [21, 39],
+      [61, 21],
+      [74, 31],
+      [87, 23],
+      [105, 34],
+      [125, 21],
+      [130, 24],
+      [143, 19],
+      [168, 39],
+    ],
+    39,
+    '#45200e4d'
+  )
+  function pine(x, y, height, color = dark) {
+    for (let i = 0; i < height; i++) {
+      const branch = Math.floor((i * 3) / height)
+      const w = Math.floor(i * 0.18 + ((i * 3) % height) * 0.1)
+      rect(x - w, y + i, w * 2 + 1, 1, color)
+      if (branch && i % 5 === 0) rect(x + w, y + i + 1, 1, 1, color)
+    }
+    rect(x - 1, y + height, 3, 3, color)
+  }
+  for (const side of [-1, 1]) {
+    for (const [x, h] of [
+      [44, 16],
+      [50, 20],
+      [56, 13],
+    ])
+      pine(92 + side * x, 38 - h, h, '#755139')
+    for (const [x, h] of [
+      [54, 26],
+      [64, 21],
+      [71, 28],
+      [79, 17],
+      [85, 13],
+    ])
+      pine(92 + side * x, 38 - h, h)
+  }
+  for (const [x, y] of [
+    [122, 10],
+    [130, 5],
+    [128, 13],
+  ]) {
+    rect(x - 2, y, 2, 1)
+    rect(x, y + 1, 1, 1)
+    rect(x + 1, y, 2, 1)
+    rect(x + 3, y - 1, 1, 1)
+  }
+  // Two watchtowers flank the open bell arch.
+  for (const [x, y] of [
+    [68, 8],
+    [113, 13],
+  ]) {
+    ridge(
+      [
+        [x - 5, y + 12],
+        [x, y],
+        [x + 5, y + 12],
+      ],
+      y + 13,
+      dark
+    )
+    rect(x - 3, y + 12, 7, 16)
+    rect(x - 1, y + 13, 2, 4, cut)
+  }
+  ridge(
+    [
+      [42, 40],
+      [60, 27],
+      [65, 31],
+      [78, 22],
+      [90, 30],
+      [105, 27],
+      [112, 32],
+      [118, 29],
+      [135, 40],
+    ],
+    40,
+    dark
+  )
+  rect(90, 1, 1, 6)
+  ridge(
+    [
+      [81, 15],
+      [85, 9],
+      [90, 5],
+      [96, 9],
+      [100, 15],
+    ],
+    16,
+    dark
+  )
+  rect(83, 16, 15, 19)
+  for (let i = 0; i < 14; i++) {
+    const w = Math.min(5, i + 1)
+    rect(90 - w, 12 + i, 2 * w + 1, 1, i < 5 ? '#e59b65' : '#ce7344')
+  }
+  rect(90, 12, 1, 7)
+  rect(88, 17, 5, 5)
+  rect(87, 18, 7, 4)
+  rect(86, 21, 9, 2)
+  rect(90, 23, 1, 2)
+  rect(88, 19, 1, 2, '#b36334')
+  ridge(
+    [
+      [0, 41],
+      [15, 34],
+      [34, 36],
+      [45, 38],
+      [72, 32],
+      [116, 33],
+      [140, 38],
+      [160, 34],
+      [184, 41],
+    ],
+    41,
+    dark
+  )
+  for (let i = 0; i < 9; i++) {
+    const w = [80, 66, 49, 33, 23, 16, 12, 7, 3][i]
+    rect(92 - w, 41 + i, w * 2, 1)
+  }
+  for (let i = 0; i < 6; i++) rect(90 - i, 34 + i * 2, 3 + i * 2, 1, cut)
+  print = canvas.toDataURL()
+  return print
+}
 
 export function prologue(name, replaceSave, crown) {
   return `<article class="oath">
-    ${engraving}
+    <img class="belfry" alt="" src="${belfry()}">
     <h2>${ink('The Buried Bells', 2)}</h2>
     <p>They buried the city bells with the Cinder King. For a hundred years the streets were silent. Last night, beneath our feet, the bells began to ring.</p>
     <h3>Your charge, ${name}</h3>
-    <p>Descend to the <strong>Throne of Ash on <span>depth ${crown}</span></strong>. Slay the Cinder King and take the Hollow Crown.</p>
-    <p>Take the Crown to the <strong>up ladder on <span>depth 1</span></strong>. Each floor grows more dangerous as you climb.</p>
+    <p>Descend to the <strong>Throne of Ash on <span>depth ${crown}</span></strong>. Slay the Cinder King, guardian of the Hollow Crown.</p>
+    <p>Take the crown and escape up the <strong>ladder on <span>depth 1</span></strong>. Each floor grows more dangerous as you climb.</p>
     <button data-do="descend" class="primary">Enter the Undercroft</button>
     ${replaceSave ? '<small>Entering replaces your saved run.</small>' : ''}
   </article>`

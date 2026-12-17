@@ -17,6 +17,11 @@ test('The throne hall stays clear of guards, traps and arriving patrols at every
       const game = hall(seed, difficulty)
       const { f, boss } = game
       assert.equal(boss.kind, 'king')
+      assert.equal(f.arena.w, 5)
+      assert.equal(f.arena.h, 5)
+      for (let x = -5; x <= 5; x++)
+        for (let z = -5; z <= 5; z++)
+          assert.equal(game.walk(boss.x + x, boss.z + z), Math.abs(x) !== 3 || Math.abs(z) !== 3)
       const inHall = (o) => inside(f.arena, o)
       assert.equal(f.objects.filter((o) => inHall(o) && ['trap', 'hound'].includes(o.kind)).length, 0)
       for (let i = 1; i <= mode.limit; i++) {
@@ -52,7 +57,125 @@ test('Every royal spell allows a full turn to respond, including after reload', 
       assert.equal(hp, counter ? max : max - { fall: 9, tide: 8, bind: 9 }[rite])
       assert.equal(mp, rite === 'bind' && !counter ? mana - 3 : mana)
       assert(!resumed.boss.aim)
+      assert.equal(resumed.boss.recovery, rite === 'fall' ? 2 : rite === 'tide' ? 1 : counter ? 2 : 0)
     }
+  }
+})
+
+test('Royal Charge locks its lane through a reload, stops at the wall and gives two free actions', () => {
+  const g = hall()
+  const { x, z } = g.boss
+  g.boss.nextRite = 'charge'
+  g.act('wait')
+  const lane = g.boss.aim.lane
+  assert.deepEqual(
+    lane,
+    Array.from({ length: 5 }, (_, i) => ({ x, z: z + i + 1 }))
+  )
+  const resumed = new Game()
+  resumed.restore(JSON.parse(JSON.stringify(g.s)))
+  const boss = resumed.boss
+  const attack = resumed.act('step', Math.PI / 2).find((e) => e.type === 'attack')
+  assert(attack.escaped)
+  assert.equal(resumed.s.hp, resumed.s.max)
+  assert(boss.stunned)
+  assert.equal(boss.recovery, 2)
+  for (let i = 1; i >= 0; i--) {
+    resumed.act('wait')
+    assert.equal(boss.recovery, i)
+    assert.equal(boss.energy, 0)
+    assert.equal(boss.z, z + 5)
+    assert(!boss.aim)
+  }
+  resumed.act('wait')
+  assert.equal(boss.z, z + 4)
+  // Backpedaling along the marked path still gets hit.
+  g.act('dodge', Math.PI)
+  assert(g.s.hp < g.s.max)
+  assert.equal(g.boss.z, g.s.z - 1)
+  assert(!g.boss.stunned)
+})
+
+test('A pillar stops a diagonal charge and the King cannot follow a sidestep', () => {
+  const g = hall()
+  const { x, z } = g.boss
+  g.s.x++
+  g.boss.nextRite = 'charge'
+  g.act('wait')
+  assert.deepEqual(g.boss.aim.lane, [
+    { x: x + 1, z: z + 1 },
+    { x: x + 2, z: z + 2 },
+  ])
+  g.act('step', -Math.PI / 2)
+  assert(g.boss.stunned)
+  assert.equal(g.boss.x, x + 2)
+  assert.equal(g.boss.z, z + 2)
+})
+
+test('Directional dodges gain bow range in one turn and need four more turns to recharge', () => {
+  for (const role of ['Warden', 'Reaver', 'Ranger', 'Hexblade']) {
+    const g = Game.bossPractice(42, role, 'Test', 'Normal')
+    const king = g.boss
+    king.ready = 100
+    g.s.z = king.z + 1
+    const events = g.act('dodge', Math.PI)
+    assert.equal(g.s.turn, 1)
+    assert(events.some((e) => e.type === 'step' && e.dodge))
+    assert.equal(g.s.z - king.z, role === 'Ranger' ? 3 : 2)
+    assert.equal(g.dodgeWait, 4)
+    g.act('dodge', Math.PI / 2)
+    assert.equal(g.s.turn, 1)
+    const resumed = new Game()
+    resumed.restore(JSON.parse(JSON.stringify(g.s)))
+    resumed.boss.frozen = 1
+    for (let i = 3; i >= 0; i--) {
+      resumed.act('wait')
+      assert.equal(resumed.dodgeWait, i)
+    }
+    resumed.act('dodge', Math.PI / 2)
+    assert.equal(resumed.s.turn, 6)
+  }
+})
+
+test('Dodging respects enemies, doors, diagonal corners, traps and the arena boundary', () => {
+  const g = hall()
+  const { x, z } = g.s
+  g.act('dodge', 0)
+  assert.equal(g.s.turn, 0)
+  assert.equal(g.boss.hp, g.boss.max)
+  g.f.tiles[key(x + 1, z)] = '+'
+  g.act('dodge', Math.PI / 2)
+  g.act('dodge', Math.PI / 4)
+  assert.equal(g.s.turn, 0)
+  assert.equal(g.dodgeWait, 0)
+  assert.equal(g.tile(x + 1, z), '+')
+  g.f.objects.push({ kind: 'trap', x: x - 1, z, hidden: true })
+  g.act('dodge', -Math.PI / 2)
+  assert.equal(g.s.x, x - 1)
+  assert(g.s.hp < g.s.max)
+  const practice = Game.bossPractice(19, 'Ranger', 'Arden', 'Veteran')
+  practice.act('dodge', Math.PI)
+  assert.equal(practice.s.z, practice.f.arena.z + 5)
+  assert.equal(practice.dodgeWait, 4)
+})
+
+test('Boss practice is repeatable, isolated and ends when the player claims the crown', () => {
+  for (const mode of Object.keys(difficulties)) {
+    const g = Game.bossPractice(7, 'Ranger', 'Ren', mode)
+    assert.deepEqual(g.s, Game.bossPractice(7, 'Ranger', 'Ren', mode).s)
+    assert.equal(g.s.depth, difficulties[mode].crown)
+    assert.equal(g.boss.z + 4, g.s.z)
+    assert.equal(g.f.mobs.length, 1)
+    assert(g.spells.includes('teleport'))
+    assert(g.s.bossPractice)
+    assert(!g.f.objects.some((o) => o.kind === 'up'))
+    g.boss.hp = 1
+    g.act('swing')
+    assert(!g.boss)
+    g.act('dodge', 0)
+    g.act('interact')
+    assert(g.crowned)
+    assert.equal(g.s.end, 'won')
   }
 })
 

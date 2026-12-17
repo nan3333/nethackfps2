@@ -21,6 +21,10 @@ export function stageCombat(events) {
       e.pace = 1 / (1 + 0.72 * (counts.get(e.m) - 1))
       e.delay = prior ? prior.delay + 0.31 * e.pace : counter ? Math.max(0, counter.delay - 0.023) : 0
       e.contact = e.delay + (e.aim ? 0.249 : 0.166 * e.pace)
+      if (e.aim?.rite === 'charge') {
+        const from = e.aim.from
+        e.contact = e.delay + 0.16 + 0.042 * Math.hypot(e.m.x - from.x, e.m.z - from.z)
+      }
       attacks.set(e.m, e)
       if (e.target) bite = e
       else blow = e

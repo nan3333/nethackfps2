@@ -33,17 +33,30 @@ try {
     await page.waitForTimeout(525)
   }
   const state = () => page.evaluate(() => JSON.parse(localStorage.getItem('hollow-crown.run.1')))
+  const checkGarnets = async (button) => {
+    const [width, height] = await button.evaluate((el) =>
+      getComputedStyle(el, '::before').backgroundSize.split(' ').map(parseFloat)
+    )
+    assert(width > 0 && width === height, 'Button garnets must stay square')
+  }
   const play = async (tab = page) => {
     let entryButton
     const start = await tab.locator('[data-do=play]').textContent()
     await tab.locator('[data-do=play]').click({ timeout: 3500 })
     if (start === 'Start playing') {
       await tab.locator('.oath').waitFor({ timeout: 3500 })
-      assert.match(await tab.locator('.oath').textContent(), /depth 8.*Hollow Crown.*depth 1/s)
+      assert.match(
+        await tab.locator('.oath').textContent(),
+        /depth 8.*Hollow Crown.*Take the crown and escape up the ladder on depth 1\./s
+      )
       await tab.keyboard.press('w')
       await tab.keyboard.press('1')
       assert.equal(await tab.evaluate(() => localStorage.getItem('hollow-crown.run.1')), null)
       await tab.waitForTimeout(520)
+      await checkGarnets(tab.locator('.oath .primary'))
+      assert(
+        await tab.locator('.belfry').evaluate((img) => img.naturalWidth === 184 && img.naturalHeight === 52)
+      )
       if (tab === page) await shot('prologue')
       entryButton = await tab.locator('[data-do=descend]').boundingBox()
       await tab.locator('[data-do=descend]').click()
@@ -66,6 +79,12 @@ try {
   }
   await checkTitle(page, 'Start playing')
   await shot('title')
+  await page.locator('[data-do=changelog]').click()
+  assert.match(await page.locator('.changelog details[open]').innerText(), /Royal Charge/i)
+  await page.locator('.changelog summary').nth(1).click()
+  assert.match(await page.locator('.changelog details').nth(1).innerText(), /v1\.1\.1/)
+  await shot('changelog')
+  await press('Escape')
   const mixer = page.locator('#panel.sound')
   const openMixer = () => page.locator('[data-do=sound]').click({ timeout: 3000 })
   await openMixer()
@@ -100,10 +119,23 @@ try {
   // The starting goblin is visible two tiles away, beyond the sword's reach.
   assert.match(await page.locator('#target').textContent(), /Goblin/)
   assert.equal(await page.locator('#reticle.hot').count(), 0)
-  const targetBackground = await page.locator('#target').evaluate((el) => getComputedStyle(el).backgroundColor)
-  // The production build can round 50% alpha to either adjacent 8-bit value.
-  const alpha = targetBackground.match(/^rgba\(20, 15, 17, ([\d.]+)\)$/)?.[1]
-  assert(Math.abs(Number(alpha) - 0.5) <= 1 / 255, targetBackground)
+  const checkLabel = async (selector) => {
+    const [background, opacity] = await page.locator(selector).evaluate((el) => {
+      const style = getComputedStyle(el)
+      return [style.backgroundColor, style.opacity]
+    })
+    const alpha = background.match(/^rgba\(20, 15, 17, ([\d.]+)\)$/)?.[1]
+    assert(Math.abs(Number(alpha) - 0.25) <= 1 / 255, background)
+    assert.equal(opacity, '1')
+  }
+  await checkLabel('#target')
+  const classPortraits = new Set()
+  const checkPortrait = async (role) => {
+    const portrait = page.locator('#hud .portrait')
+    assert.equal(await portrait.getAttribute('data-role'), role)
+    classPortraits.add(await portrait.locator('img').getAttribute('src'))
+  }
+  await checkPortrait('Warden')
   assert.equal((await page.locator('.belt .slot b').allTextContents()).join(''), '1234567890')
   const checkBelt = async (tab) => {
     const { width, height } = tab.viewportSize()
@@ -145,6 +177,7 @@ try {
     document.exitPointerLock()
   })
   await page.locator('#panel.menu[open]').waitFor({ timeout: 2500 })
+  await checkGarnets(page.locator('#panel.menu .primary'))
   await page.locator('#panel.menu .primary').click()
   await page.waitForFunction(() => !!document.pointerLockElement)
   await press('Escape')
@@ -186,6 +219,8 @@ try {
   await press('m')
   await press('w')
   assert.equal((await state()).turn, 1)
+  assert.match(await page.locator('.dodge-tip').textContent(), /Hold W, A, S or D and tap Space to dodge/)
+  assert.equal((await state()).dodgeTipShown, true)
   await shot('combat')
   assert.equal(await page.locator('#reticle.hot').count(), 1)
   for (let i = 0; i < 3 && !(await state()).kills; i++) await press('1')
@@ -201,6 +236,30 @@ try {
   await page.reload({ waitUntil: 'networkidle' })
   await checkTitle(page, 'Continue')
   await shot('title-resume')
+  const beforePractice = await state()
+  await page.locator('[data-do=new]').click()
+  await page.locator('[data-do=previous]').click()
+  await page.locator('[data-do=previous]').click()
+  await page.locator('[data-do=practice-boss]').click()
+  await page.locator('.sovereign').waitFor({ timeout: 3000 })
+  await checkPortrait('Ranger')
+  await press('.')
+  assert.match(await page.locator('#warning').textContent(), /Cinderfall.*WASD \+ Space/)
+  await page.keyboard.down('a')
+  await page.keyboard.press('Space')
+  await page.keyboard.up('a')
+  await page.waitForTimeout(550)
+  assert.equal(await page.locator('.dodge-meter .lit').count(), 0)
+  assert.match(await page.locator('.sovereign').innerText(), /Recovering · 2 turns/i)
+  await press('p')
+  await page.locator('[data-do=retry-boss]').click()
+  await page.waitForTimeout(450)
+  assert.equal(await page.locator('.dodge-meter .lit').count(), 4)
+  await press('p')
+  await page.locator('[data-do=welcome]').click()
+  await page.locator('[data-do=play]').waitFor({ timeout: 3000 })
+  await checkTitle(page, 'Continue')
+  assert.deepEqual(await state(), beforePractice)
   await play()
   assert.equal((await state()).gold, priorGold + 8)
   assert((await state()).pack.some((o) => o.kind === 'sword' && o.on))
@@ -225,6 +284,7 @@ try {
   }
   await preview('Warden', /Iron longsword and Scale mail/, [32, 12, 3, 3, 2])
   await page.locator('input[value=Veteran]').check()
+  await checkGarnets(page.locator('.setup .difficulty input:checked + span'))
   await page.locator('#hero').fill('Rowan')
   await page.locator('#seed').fill('6')
   await page.locator('[data-do=previous]').click()
@@ -252,6 +312,7 @@ try {
   assert.equal((await state()).name, 'Rowan')
   assert.equal((await state()).seed, 6)
   assert.equal((await state()).role, 'Hexblade')
+  await checkPortrait('Hexblade')
   assert.equal((await state()).difficulty, 'Veteran')
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(250)
@@ -291,6 +352,7 @@ try {
     archer.s.pack[0].kind = k
     archer.s.practice[k] = 2
     await loadScene('ranger-' + k, archer)
+    await checkPortrait('Ranger')
     await page.keyboard.press('1')
     await page.waitForTimeout(115)
     await shot('ranger-draw-' + k)
@@ -490,7 +552,7 @@ try {
   await press('i')
   await press('.')
   await shot('volley')
-  assert.match(await page.locator('#warning').textContent(), /Move to dodge/)
+  assert.match(await page.locator('#warning').textContent(), /Move to dodge.*WASD \+ Space/)
   // Preserve the aim established before opening the inventory.
   await page.mouse.down({ button: 'right' })
   await page.mouse.up({ button: 'right' })
@@ -612,9 +674,11 @@ try {
   assert.equal(await page.locator('#shade.wounded').count(), 0)
   assert.equal((await state()).z, 18)
   assert.equal((await state()).turn, 3)
-  const walker = new Game(5)
+  const walker = new Game(5, 'Reaver')
   walker.f.mobs = []
   await loadScene('walk-start', walker)
+  await checkPortrait('Reaver')
+  assert.equal(classPortraits.size, 4)
   await page.keyboard.down('w')
   await page.waitForTimeout(798)
   await page.keyboard.up('w')
@@ -812,6 +876,7 @@ try {
   const boss = fixture.f.mobs.find((o) => o.kind === 'king')
   Object.assign(fixture.s, { x: boss.x, z: boss.z + 1 })
   await loadScene('king')
+  await checkLabel('.sovereign')
   await press('.')
   assert.match(await page.locator('#warning').textContent(), /Cinderfall/)
   await shot('king-windup')
@@ -825,6 +890,26 @@ try {
   assert.match(await page.locator('#warning').textContent(), /Soul tithe/)
   await press('1')
   assert((await state()).log.some((line) => line.includes('averted')))
+  const charging = new Game(17, 'Ranger')
+  charging.enter(8)
+  const charger = charging.f.mobs.find((m) => m.kind === 'king')
+  Object.assign(charging.s, { x: charger.x, z: charger.z + 4 })
+  charger.nextRite = 'charge'
+  charging.act('wait')
+  await loadScene('royal-charge', charging)
+  assert.match(await page.locator('#warning').textContent(), /Royal Charge.*WASD \+ Space/)
+  await page.keyboard.down('d')
+  await page.keyboard.press('Space')
+  await page.keyboard.up('d')
+  await page.waitForTimeout(750)
+  const dodged = await state()
+  assert.equal(dodged.turn, 2)
+  assert.equal(dodged.x, charger.x + 3)
+  assert.equal(dodged.hp, dodged.max)
+  assert.match(await page.locator('.sovereign').innerText(), /Stunned · 2 turns/i)
+  charging.s.dodgeReady = dodged.dodgeReady
+  await loadScene('charge-cooldown', charging)
+  assert.equal(await page.locator('#warning').textContent(), 'Royal Charge · Sidestep the line')
   const crownRun = new Game(14)
   crownRun.enter(7)
   crownRun.f.mobs = []
@@ -975,6 +1060,7 @@ try {
   await phone.locator('[data-do=descend]').tap({ timeout: 3500 })
   await phone.locator('[data-do=forward]').tap({ timeout: 3500 })
   await phone.waitForTimeout(440)
+  assert.match(await phone.locator('.dodge-tip').textContent(), /Tap ⇠, ⇣ or ⇢ to dodge/)
   await phone.locator('[data-do=swing]').tap({ timeout: 3500 })
   await phone.waitForTimeout(490)
   assert.equal(await phone.evaluate(() => JSON.parse(localStorage.getItem('hollow-crown.run.1')).turn), 2)
@@ -997,6 +1083,7 @@ try {
   await phone.addInitScript((s) => localStorage.setItem('hollow-crown.run.1', JSON.stringify(s)), duel.s)
   await phone.reload({ waitUntil: 'networkidle' })
   await play(phone)
+  assert.equal(await phone.locator('#warning').textContent(), 'Ash tide · Tap Jump')
   for (const [width, height] of [
     [667, 375],
     [320, 640],

@@ -219,8 +219,14 @@ label,
   z-index: 1;
   --crest: #942a1e;
 }
-.portrait.ranger {
+.portrait[data-role='Ranger'] {
   --crest: #536838;
+}
+.portrait[data-role='Hexblade'] {
+  --crest: #5849a1;
+}
+.portrait[data-role='Reaver'] {
+  --crest: #a04e24;
 }
 .portrait:before {
   content: '';
@@ -241,6 +247,7 @@ label,
   left: 6.5%;
 }
 .portrait strong {
+  --gem-size: 7px;
   z-index: 1;
   position: absolute;
   bottom: -9px;
@@ -254,12 +261,26 @@ label,
   color: #ffe3a0;
 }
 .bars {
+  position: relative;
   width: clamp(160px, 15.4vw, 275px);
   display: grid;
   gap: 5px;
   padding: 8px 10px 8px 7px;
   border-image: var(--steel) 12 19 fill / 8px 11px stretch;
   image-rendering: pixelated;
+}
+/* Catch a little torchlight along the rims without tinting empty slots. */
+#hud .bars:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#hud .bars:after,
+#hud .frame:after,
+#hud .location:before,
+#hud .slot:not(.compact):after {
+  box-shadow: inset 0 3px 12px color-mix(in srgb, var(--firelight) 15%, transparent);
 }
 .meter,
 .xp {
@@ -340,6 +361,33 @@ label,
   height: 7px;
   padding: 1px;
   border-color: #775333;
+}
+.dodge-meter {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 12px;
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  height: 8px;
+}
+.dodge-meter i {
+  width: 12px;
+  height: 5px;
+  transform: skewX(-24deg);
+  background: #271f1b;
+  border: 1px solid #9f7755;
+}
+.dodge-meter i.lit {
+  background: #93cec2;
+  border-color: #4e8271;
+}
+.dodge-meter small {
+  color: #ffe7b2;
+  font:
+    17px/1 'Jersey 15',
+    serif;
+  white-space: nowrap;
 }
 .conditions {
   position: absolute;
@@ -600,6 +648,15 @@ kbd,
   animation: notice 3.8s both;
   padding: 3px 16px;
   background: linear-gradient(90deg, transparent, #0007, transparent);
+}
+#notices .dodge-tip {
+  animation-duration: 15s;
+  color: #b5f0df;
+  border-color: #93cec2;
+  font:
+    clamp(17px, 2vw, 21px)/1.1 'Jersey 15',
+    serif;
+  letter-spacing: normal;
 }
 @keyframes notice {
   0% {
@@ -1327,7 +1384,7 @@ input {
   transform: rotate(45deg);
 }
 .choices {
-  --row: clamp(49px, min(4.55vw, 7.6dvh), 78px);
+  --row: clamp(43px, min(4.55vw, 6.6dvh), 73px);
   width: min(84%, clamp(340px, 28vw, 490px));
   padding: 10px;
   position: relative;
@@ -1345,6 +1402,7 @@ input {
   pointer-events: none;
 }
 .choices button {
+  --gem-size: 0px;
   width: 100%;
   position: relative;
   display: grid;
@@ -1399,6 +1457,7 @@ input {
 .choices:not(:has(button:hover)) button:focus-visible {
   --jewel: transparent;
   --setting: none;
+  --gem-size: 13px;
   background: none;
   border-image: var(--mount) 12 19 fill / 8px 13px stretch;
   box-shadow: none;
@@ -1472,7 +1531,7 @@ input {
   }
   .choices {
     width: min(84%, 400px);
-    --row: clamp(45px, 5.8dvh, 58px);
+    --row: clamp(36px, 5.55dvh, 58px);
   }
 }
 @media (max-height: 560px) and (orientation: landscape) {
@@ -1490,7 +1549,7 @@ input {
     margin: 0 0 2dvh;
   }
   .choices {
-    --row: clamp(32px, 12dvh, 46px);
+    --row: clamp(30px, 10.5dvh, 46px);
     width: min(87%, 320px);
     padding: 7px;
   }
@@ -1794,6 +1853,34 @@ input {
   box-shadow: none;
   filter: drop-shadow(0 2px 1px #240b09a8);
 }
+/* The frame stretches with the label. Its two stones stay square and centered. */
+.setup .difficulty input:checked + span,
+.paper .orders button[aria-pressed='true'],
+#panel .primary,
+.item-menu button,
+.spellbook button {
+  position: relative;
+}
+.setup .difficulty input:checked + span {
+  pointer-events: none;
+}
+.choices button:before,
+.setup .difficulty input:checked + span:before,
+.paper .orders button[aria-pressed='true']:before,
+#panel .primary:before,
+.item-menu button:is(:hover, :focus-visible):before,
+.spellbook button[aria-pressed='true']:before,
+.portrait strong:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  image-rendering: pixelated;
+  background:
+    var(--garnet) left center no-repeat,
+    var(--garnet) right center no-repeat;
+  background-size: var(--gem-size, 11px) var(--gem-size, 11px);
+}
 #panel .primary:is(:hover, :focus-visible) {
   filter: drop-shadow(0 2px 1px #240b09a8) brightness(1.23);
 }
@@ -1801,6 +1888,7 @@ input {
   transform: translateY(1px);
 }
 #panel :is(.menu button, .begin-run, .oath .primary) {
+  --gem-size: 13px;
   border-image-width: 8px 14px;
   padding-inline: 23px;
 }
@@ -1955,9 +2043,11 @@ input {
 }
 #target:not(:empty),
 .sovereign {
-  background: rgb(20 15 17 / 50%);
-  border-image: var(--steel) 12 19 / 5px 8px stretch;
-  box-shadow: 0 2px 5px #0009;
+  background: rgb(20 15 17 / 25%);
+  box-shadow: inset 0 0 0 1px rgb(255 220 165 / 9%);
+  text-shadow:
+    0 1px 2px black,
+    0 0 4px black;
 }
 #target:not(:empty) {
   padding: 7px 15px 9px;
@@ -1965,6 +2055,7 @@ input {
 }
 #target > div {
   margin-inline: auto;
+  border-color: rgb(238 194 138 / 32%);
 }
 #target > div > div {
   background: linear-gradient(#ff8340, #b91b0e 60%, #7d1109);
@@ -2195,8 +2286,14 @@ input {
     serif;
 }
 .touch [data-do='jump'] {
-  grid-column: span 3;
-  width: 100%;
+  font:
+    16px 'Jersey 15',
+    serif;
+  color: #fff4ac;
+}
+.touch [data-do^='dodge-'] {
+  color: #a2e0d3;
+  font-size: 22px;
 }
 @media (max-width: 960px) {
   .sovereign {
@@ -2211,12 +2308,6 @@ input {
   }
 }
 @media (max-height: 500px) {
-  .touch [data-do='jump'] {
-    position: absolute;
-    right: calc(100% + 5px);
-    bottom: 0;
-    width: 58px;
-  }
   .sovereign {
     top: 8px;
     width: min(39vw, 370px);
@@ -2270,6 +2361,11 @@ input {
   }
   #notices {
     top: 32%;
+  }
+}
+@media (max-width: 780px) and (min-height: 501px) {
+  #hud:has(.sovereign ~ #warning:not(:empty)) ~ #notices {
+    top: max(32%, 232px);
   }
 }
 @media (max-width: 365px) {
@@ -2356,6 +2452,7 @@ input {
   color: #ff9c7f;
 }
 .item-menu button {
+  --gem-size: 9px;
   display: block;
   width: 100%;
   padding: 6px 12px;
@@ -2577,6 +2674,7 @@ input {
   align-items: center;
 }
 .spellbook button {
+  --gem-size: 9px;
   display: flex;
   align-items: center;
   text-align: left;
@@ -2892,6 +2990,7 @@ input {
   margin-top: 8px;
 }
 .setup .difficulty input:checked + span {
+  --gem-size: 9px;
   border-image-width: 7px 10px;
 }
 .mode-stats,
@@ -2904,12 +3003,27 @@ input {
 .setup > small {
   font-size: 13px;
 }
+.start-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34%;
+  gap: 8px;
+}
+.practice-boss {
+  background: none;
+  color: #ffdfa1;
+  border-image: var(--steel) 12 19 fill / 8px 12px stretch;
+  font-size: clamp(16px, 1.4vw, 21px);
+  line-height: 1;
+  padding: 6px 12px;
+}
 #panel .begin-run {
   padding: 15px;
 }
 .begin-run .gild {
   margin: 0 auto;
   height: 20px;
+  max-width: 100%;
+  object-fit: contain;
 }
 #panel.hound,
 #panel.crown {
@@ -3255,6 +3369,41 @@ input {
     grid-row: 2;
   }
 }
+#panel.changelog {
+  width: min(100vw, 810px);
+}
+.changelog .paper {
+  text-align: left;
+  font-size: clamp(16px, 1.6vw, 20px);
+  line-height: 1.25;
+}
+.changelog details {
+  border-top: 1px solid #73360f75;
+  color: #321b10;
+  padding: 12px 0;
+}
+.changelog summary {
+  cursor: pointer;
+  font-size: 1.15em;
+  color: #771f11;
+}
+.changelog details h3 {
+  margin-top: 14px;
+}
+.changelog ul {
+  margin: 6px 0;
+  padding-left: 1em;
+}
+.changelog li {
+  margin-bottom: 6px;
+}
+.changelog strong {
+  color: #791e10;
+}
+.changelog .primary {
+  display: block;
+  margin: 10px auto;
+}
 #panel.prologue {
   width: min(100vw, 688px);
 }
@@ -3270,7 +3419,8 @@ input {
 .belfry {
   width: 94%;
   max-height: min(144px, 20dvh);
-  color: #45200e;
+  object-fit: contain;
+  image-rendering: pixelated;
   display: block;
   margin: 0 auto;
   mix-blend-mode: multiply;
@@ -3357,6 +3507,37 @@ input {
 }
 .paper .oath h2 .ink {
   height: clamp(22px, 5vw, 33px);
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #panel.prologue {
+    --roll-height: 24px;
+  }
+  .prologue .paper {
+    padding: 18px 30px;
+  }
+  .oath {
+    max-width: none;
+    font-size: clamp(14px, 4.2dvh, 16px);
+    line-height: 1.1;
+  }
+  .oath h2 {
+    font-size: 22px;
+    margin: 1px 0 4px;
+  }
+  .paper .oath h2 .ink {
+    height: 21px;
+  }
+  .oath p,
+  .oath h3 {
+    margin: clamp(2px, 10dvh - 30px, 5px) 0;
+  }
+  .belfry {
+    max-height: clamp(38px, 50dvh - 122px, 15dvh);
+  }
+  #panel.prologue .oath .primary {
+    padding-block: 7px;
+    margin: 3px 0;
+  }
 }
 .paper .guide h3 .ink {
   height: 18px;

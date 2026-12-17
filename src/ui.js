@@ -1,4 +1,5 @@
 import { version } from '../package.json'
+import changelog from '../CHANGELOG.md?raw'
 import { availableKeys, defaultKeys } from './controls.js'
 import { rites } from './throne.js'
 import { volumeLabels, volumes } from './audio.js'
@@ -7,6 +8,7 @@ import { codices } from './loot.js'
 import { gild, ink, titleMark } from './lettering.js'
 import { inspectGear, prepareStudio, previewHero } from './portraits.js'
 import { img } from './icons.js'
+import { themes } from './themes.js'
 import { result } from './scores.js'
 import {
   items,
@@ -19,6 +21,7 @@ import {
   salePrice,
   difficulties,
   sightRange,
+  dodgeCooldown,
 } from './game.js'
 const $ = (s) => document.querySelector(s)
 const pad = (n) => String(n).padStart(2, '0')
@@ -67,9 +70,35 @@ export function notify(msg) {
   const p = document.createElement('div')
   p.textContent = msg
   const el = $('#notices')
-  if (el.children.length >= 3) el.firstChild.remove()
+  if (el.children.length >= 3) el.querySelector('div:not(.dodge-tip)').remove()
   el.append(p)
   p.addEventListener('animationend', () => p.remove(), { once: true })
+  return p
+}
+const touchInput = matchMedia('(pointer:coarse)')
+export function teachDodge(game, events) {
+  const s = game.s
+  if (s.dodgeReady || s.end || game.f.mobs.some((m) => m.aim)) {
+    $('#notices .dodge-tip')?.remove()
+    return
+  }
+  if (s.dodgeTipShown || !events.some((e) => e.type === 'step')) return
+  s.dodgeTipShown = true
+  const tip = touchInput.matches ? 'Tap ⇠, ⇣ or ⇢ to dodge' : 'Hold W, A, S or D and tap Space to dodge'
+  notify(tip).classList.add('dodge-tip')
+}
+function attackWarning(game, threat, rite) {
+  if (!threat) return ''
+  if (rite === rites.tide && touchInput.matches) return rite.name + ' · Tap Jump'
+  const attack = rite ? rite.name : volleys[threat.kind][0] + ' incoming'
+  const counter = rite ? rite.counter : 'Move to dodge'
+  const canEvade = !rite || rite === rites.fall || rite === rites.charge
+  if (canEvade && !game.s.dodgeReady) {
+    if (touchInput.matches) return attack + ' · Dodge ⇠ ⇣ ⇢'
+    const move = rite === rites.charge ? 'Dodge off the line' : rite ? 'Dodge off your tile' : counter
+    return attack + ' · ' + move + ' · WASD + Space'
+  }
+  return attack + ' · ' + counter
 }
 function meter(value, max, icon) {
   const name = { heart: 'Health', gem: 'Mana', food: 'Hunger' }[icon]
@@ -131,8 +160,11 @@ export function updateBelt(game, hotkeys) {
     slot.setAttribute('aria-label', labels[i] + ' · ' + title)
   })
 }
+const classIcon = { Warden: 'helm', Hexblade: 'cowl', Reaver: 'horns', Ranger: 'hood' }
 export function hud(game, hotkeys) {
   const s = game.s
+  const theme = themes[game.biome - 1]
+  $('#hud').style.setProperty('--firelight', '#' + theme.fire.toString(16).padStart(6, '0'))
   if (!panel.open) updateBelt(game, hotkeys)
   const boss = game.boss
   const low = s.hp > 0 && s.hp <= s.max * 0.3
@@ -142,6 +174,7 @@ export function hud(game, hotkeys) {
   shade.classList.toggle('critical', low && s.hp <= s.max * 0.15)
   shade.classList.toggle('poisoned', !!poison)
   const conditions = [
+    s.bossPractice ? 'Boss practice' : '',
     low ? '<strong class="injury">Low health</strong>' : '',
     s.hunger === 0 ? 'Starving' : s.hunger <= 40 ? 'Hungry' : '',
     game.load > game.capacity ? 'Burdened' : '',
@@ -165,14 +198,15 @@ export function hud(game, hotkeys) {
     ${gild('The Cinder King')}
     <div class="royal-life" role="meter" aria-label="King's health" aria-valuemin="0" aria-valuenow="${boss.hp}" aria-valuemax="${boss.max}">
     <i style="width:${(100 * boss.hp) / boss.max}%"></i></div>
-    <span>${boss.enraged ? 'II · Broken crown' : 'I · Lord of ash'} · ${boss.hp} / ${boss.max}</span>
+    <span>${boss.recovery ? (boss.stunned ? 'Stunned' : 'Recovering') + ' · ' + boss.recovery + (boss.recovery === 1 ? ' turn' : ' turns') : boss.enraged ? 'II · Broken crown' : 'I · Lord of ash'} · ${boss.hp} / ${boss.max}</span>
     </div>`
       : ''
   }
  <button id="mini" class="frame" data-do="map" aria-label="Map"><canvas id="radar" width="196" height="196"></canvas></button>
- <div class="vitals"><button class="portrait frame ${s.role === 'Ranger' ? 'ranger' : ''}" data-do="character" aria-label="Character">${img(s.role === 'Ranger' ? 'hood' : 'helm')}<strong>${s.level}</strong></button>
+ <div class="vitals"><button class="portrait frame" data-do="character" data-role="${s.role}" aria-label="Character" title="${s.role} · Level ${s.level}">${img(classIcon[s.role])}<strong>${s.level}</strong></button>
  <div class="bars">${meter(s.hp, s.max, 'heart')}${meter(s.mp, s.mana, 'gem')}${meter(s.hunger, 350, 'food')}
- <div class="xp"><div style="width:${(s.xp / (s.level * 16)) * 100}%"></div></div></div>
+ <div class="xp"><div style="width:${(s.xp / (s.level * 16)) * 100}%"></div></div>
+ <div class="dodge-meter" aria-label="Dodge ${game.dodgeWait ? 'in ' + game.dodgeWait + ' turns' : 'ready'}">${Array.from({ length: dodgeCooldown }, (_, i) => '<i class="' + (i < dodgeCooldown - game.dodgeWait ? 'lit' : '') + '"></i>').join('')}${game.dodgeWait ? '<small>Dodge · ' + game.dodgeWait + '</small>' : ''}</div></div>
  <div class="conditions">${conditions.filter(Boolean).join(' · ')}</div></div>
  <div id="reticle"><i></i></div><div id="prompt"></div><div id="target"></div>
  <div id="warning"></div>
@@ -183,7 +217,9 @@ export function hud(game, hotkeys) {
    ['interact', 'E'],
    ['back', '↓'],
    ['swing', game.weaponRange > 2 ? '➶' : '⚔'],
-   ...(boss?.aim?.rite === 'tide' ? [['jump', 'Jump']] : []),
+   ['dodge-left', '⇠'],
+   boss?.aim?.rite === 'tide' ? ['jump', 'Jump'] : ['dodge-back', '⇣'],
+   ['dodge-right', '⇢'],
  ]
    .map(([k, v]) => button(k, v))
    .join('')}</div>
@@ -211,6 +247,11 @@ function map(canvas, g, yaw, full = false) {
       const side = Math.ceil(unit) + (pass ? 0 : 4)
       c.fillRect(x(a) - side / 2, z(b) - side / 2, side, side)
     }
+  if (g.boss?.aim?.lane) {
+    c.fillStyle = '#ffb328'
+    for (const p of g.boss.aim.lane)
+      c.fillRect(x(p.x) - unit * 0.35, z(p.z) - unit * 0.35, unit * 0.7, unit * 0.7)
+  }
   for (const o of [...g.f.objects, ...g.f.mobs, ...(s.pet ? [s.pet] : [])]) {
     if (!g.f.seen[key(o.x, o.z)] || o.hidden) continue
     if (o.hp && (!g.sight(s, o) || Math.hypot(o.x - s.x, o.z - s.z) > 7)) continue
@@ -291,13 +332,7 @@ export function updateAim(game, yaw, first) {
   const rite = rites[threat?.aim.rite]
   const warning = $('#warning')
   warning.style.color = rite ? 'color-mix(in srgb, #' + rite.color.toString(16) + ' 55%, white)' : ''
-  warning.textContent = rite
-    ? rite.name +
-      ' · ' +
-      (rite === rites.tide && matchMedia('(pointer:coarse)').matches ? 'Tap Jump' : rite.counter)
-    : threat
-      ? volleys[threat.kind][0] + ' incoming · Move to dodge'
-      : ''
+  warning.textContent = attackWarning(game, threat, rite)
   $('#reticle').classList.toggle('hot', !!inReach)
   const v = near
     ? '<kbd>E</kbd> ' +
@@ -332,6 +367,26 @@ function companionPanel(game) {
    ${button(active ? 'pet-carry' : 'pet-release', active ? 'Carry in pack' : 'Let out of pack', 'primary')}
    </div>`
 }
+// The bundled Markdown is also available from file://. Skip the website's link rows.
+function releaseNotes() {
+  const sections = changelog.split(/^## /m).slice(1)
+  const releases = sections.map((section, index) => {
+    const [title, ...lines] = section.trim().split(/\r?\n/)
+    let list = false,
+      body = ''
+    for (const line of lines) {
+      const bullet = line.startsWith('- ')
+      if (bullet !== list) body += bullet ? '<ul>' : '</ul>'
+      list = bullet
+      if (!line || line.startsWith('[')) continue
+      const tag = bullet ? 'li' : line.startsWith('### ') ? 'h3' : 'p'
+      const text = esc(line.replace(/^(### |- )/, '')).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      body += `<${tag}>${text}</${tag}>`
+    }
+    return `<details ${index ? '' : 'open'}><summary>${esc(title)}</summary>${body}${list ? '</ul>' : ''}</details>`
+  })
+  return `<h2>${ink('Changelog', 2)}</h2>${releases.join('')}${button('close', 'Back', 'primary')}`
+}
 function titleMenu(s, resume) {
   const choice = (action, icon, text) =>
     button(
@@ -357,6 +412,7 @@ function titleMenu(s, resume) {
       ${choice('controls', 'map', 'Controls')}
       ${choice('sound', 'chime', 'Sound')}
       ${choice('scores', 'trophy', 'High scores')}
+      ${choice('changelog', 'book', 'Changelog')}
     </div>
     <small class="game-version">v${version}</small>
   </div>`
@@ -389,8 +445,11 @@ function newDescent(canResume) {
             .join('')}
         </fieldset>
         <output class="mode-stats"></output>
-        ${button('start-Warden', gild('Begin descent', 2), 'begin-run primary')}
-        <small>${canResume ? 'Starting replaces your saved run. ' : ''}Death is permanent.</small>
+        <div class="start-options">
+          ${button('start-Warden', gild('Begin descent', 2), 'begin-run primary')}
+          ${button('practice-boss', 'Boss practice', 'practice-boss')}
+        </div>
+        <small>${canResume ? 'Begin descent replaces your save. ' : 'Death is permanent. '}Practice skips to the King without saving.</small>
       </section>
     </div>
   </div>`
@@ -588,6 +647,7 @@ export function show(game, type, yaw, index = 0, muted = false, controls, { onTi
   const labels = controls.hotkeys.toUpperCase()
   const viewButton = button('view', controls.thirdPerson ? 'Third person' : 'First person', 'view-toggle')
   if (type === 'welcome') body = titleMenu(s, canResume)
+  else if (type === 'changelog') body = releaseNotes()
   else if (type === 'scores') {
     body =
       `<label>Local records</label><h2>${ink('High scores', 2)}</h2>` +
@@ -745,7 +805,7 @@ export function show(game, type, yaw, index = 0, muted = false, controls, { onTi
         )
         .join('') +
       '</section>'
-    const touch = matchMedia('(pointer:coarse)').matches
+    const touch = touchInput.matches
     body = `<div class="guide"><h2>${ink('Dungeon guide', 2)}</h2>
     <p>${objective(s)} Looking around and browsing menus cost no turns.</p>
     <div class="chapters">
@@ -756,6 +816,7 @@ export function show(game, type, yaw, index = 0, muted = false, controls, { onTi
       ['Take, open or climb', 'E'],
       ['Search for traps', 'R'],
       ['Jump or wait', 'Space .'],
+      ['Dodge', 'WASD + Space'],
       ['Character, map, journal', 'I M J'],
     ])}
     ${chapter('saber', 'Combat', [
@@ -768,7 +829,7 @@ export function show(game, type, yaw, index = 0, muted = false, controls, { onTi
       ['Open this guide', 'H ?'],
     ])}
     </div>
-    <p class="tip"><strong>Dodge</strong> When a foe glows, move off your tile or freeze it before it fires.</p>
+    <p class="tip"><strong>Dodge</strong> ${touch ? 'Tap ⇠, ⇣ or ⇢ to dodge left, back or right.' : 'Hold a movement key and tap Space.'} Move up to two tiles, or three as a Ranger. The four pips below your health refill in four turns. Dodge sideways out of Royal Charge. A jump in place counters Ash tide.</p>
     <div class="hotkey-heading"><h3>${ink('Hotbar keys')}</h3>${button('reset-keys', 'Reset keys', 'view-toggle')}</div>
     <div class="hotkeys">${hotkeys}</div>
     <p>Reserved keys are omitted. Choosing a key already in use swaps the two hotkeys.</p>
@@ -823,6 +884,12 @@ export function show(game, type, yaw, index = 0, muted = false, controls, { onTi
       <p>Each climb brings fresh enemies. They grow stronger as you approach the surface.</p>
       ${button('close', 'Begin the ascent', 'primary')}
     </div>`
+  } else if (type === 'end' && s.bossPractice) {
+    body = `<label>Boss practice · ${s.role} · ${s.difficulty}</label>
+      <h2>${ink(s.end === 'won' ? 'Crown claimed' : 'You have fallen', 2)}</h2>
+      <p>${s.end === 'won' ? 'You defeated the Cinder King.' : 'Lost to ' + esc(s.cause) + '.'} Turn ${s.turn} · Seed ${s.seed}</p>
+      <p>Practice does not change your saved descent or high scores.</p>
+      <div class="menu">${button('retry-boss', 'Retry duel', 'primary')}${button('new', 'Choose character')}${button('welcome', 'Title screen')}</div>`
   } else if (type === 'end') {
     body =
       '<label>Depth ' +
@@ -849,12 +916,15 @@ export function show(game, type, yaw, index = 0, muted = false, controls, { onTi
   } else {
     body =
       `<div class="title"><label>${ink('The Hollow Crown', 3)}</label><h2>${titleMark()}</h2><p>` +
-      objective(s) +
+      (s.bossPractice
+        ? 'Boss practice · Defeat the King and take the crown. Your saved descent is safe.'
+        : objective(s)) +
       '</p></div><div class="menu">' +
       button('close', 'Resume', 'primary') +
+      (s.bossPractice ? button('retry-boss', 'Restart duel') : '') +
       button('controls', 'Controls') +
       button('sound', muted ? 'Sound · Muted' : 'Sound') +
-      button('new', 'New descent') +
+      button('new', s.bossPractice ? 'Choose character' : 'New descent') +
       button('welcome', 'Title screen') +
       '</div>'
   }

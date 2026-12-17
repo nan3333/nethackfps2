@@ -135,11 +135,19 @@ function atlas() {
 }
 const vertex = `
  attribute vec3 shade;
+ #ifdef HAND
+   uniform mat4 handToWorld;
+ #endif
  varying vec3 pos,norm,tint;
  varying vec2 tex;
  void main(){
   vec4 p=modelMatrix*vec4(position,1.);
   pos=p.xyz;norm=normalize(mat3(modelMatrix)*normal);
+  #ifdef HAND
+    // Sample light at the held object's dungeon position, but project in eye space.
+    pos=(handToWorld*p).xyz;
+    norm=mat3(handToWorld)*norm;
+  #endif
   tint=shade;tex=uv;
   gl_Position=projectionMatrix*viewMatrix*p;
  }`
@@ -151,7 +159,9 @@ const fragment = `
  uniform vec2 gridUV;
  uniform vec4 shrine;
  uniform vec2 shaft;
- uniform vec3 bounce;
+ #ifdef HAND
+   uniform mat4 handToWorld;
+ #endif
  uniform float time,decay;
  uniform vec3 contact;
  uniform vec3 haze,ambient,lampColor,flash,flare;
@@ -168,7 +178,11 @@ const fragment = `
  }
  void main(){
   vec3 n=normalize(norm);
-  vec3 v=cameraPosition-pos;
+  #ifdef HAND
+    vec3 v=handToWorld[3].xyz-pos;
+  #else
+    vec3 v=cameraPosition-pos;
+  #endif
   float d=length(v);
   v/=max(.0001,d);
   vec3 albedo=texture2D(surface,tex).rgb;
@@ -179,7 +193,9 @@ const fragment = `
   #endif
   vec2 room=pos.xz+n.xz*.62;
   vec3 light=ambient*(.78+.32*n.y);
-  light+=vec3(.82,.77,.72)*(.35+.65*max(0.,dot(v,n)))/(1.+.18*d*d);
+  #ifndef HAND
+    light+=vec3(.82,.77,.72)*(.35+.65*max(0.,dot(v,n)))/(1.+.18*d*d);
+  #endif
   float shine=0.;
   float reflected=0.;
   for(int i=0;i<8;i++){
@@ -211,45 +227,49 @@ const fragment = `
   vec3 sky=mix(vec3(.45,.66,1.),ambient, .32);
   float skylight=1.-smoothstep(.3,1.55,dot(offset,offset));
   light+=sky*skylight*(.28+.84*max(0.,n.y));
-  float ao=.74+.26*smoothstep(0.,.52,pos.y);
-  ao*=.69+.31*smoothstep(.19,.91,openness(room));
-  vec3 bolt=flash-pos;
-  light+=flare*(.32+.68*max(dot(n,normalize(bolt)),0.))/(1.+.48*dot(bolt,bolt));
-  vec3 col=base*light*ao+lampColor*.144*shine;
-  #if !defined(HAND) && !defined(ACTOR)
-    // Broad, broken reflections on stone paving. Leave rugs and timber matte.
-    if(n.y>.7 && pos.y<.08 && tex.y>.75 && tex.x>.25 && tex.x<.5){
-      float polish=smoothstep(.08,.55,albedo.r);
-      col+=(lampColor*reflected+vec3(1.,.65,.18)*shrineLight)*(.12+.49*polish)*ao;
-    }
-    if(depth==5. && pos.y<1.95 && pos.y>-.08){
-      vec2 p=pos.xz;
-      float ripple=sin(p.x*6.+2.*sin(p.y*7.-time*1.5)+time)*sin(p.y*13.+sin(p.x*5.+time*2.));
-      float glint=smoothstep(.62,.97,ripple);
-      if(pos.y<.024 && n.y>.7){
-        col=mix(col,vec3(.02,.186,.187),.31);
-        col+=vec3(.23,.69,.59)*(glint*.36+shine*1.6+.2*pow(1.-abs(v.y),2.));
-      }else col+=vec3(.04,.18,.15)*glint*(1.-pos.y*.5);
-    }
-    if(depth==6. && tex.y>.75 && tex.x<.5 && albedo.r>.7 && albedo.b<.14)
-      col=max(col,albedo*(.85+.15*sin(pos.x*4.+time*2.+pos.z)));
-    if(depth==4. && tex.y>.75 && tex.x<.5)
-      col+=vec3(.135,.318,.382)*(.57*pow(1.-abs(dot(n,v)),3.)+shine*.84);
-  #endif
-  #ifdef ACTOR
-    col+=contact*(.26+.54*pow(1.-abs(dot(v,n)),2.)+.28*base);
-    col+=base*(vec3(.28,.28,.26)+vec3(.21,.23,.24)*max(0.,n.y));
-    col+=vec3(.36,.16,.04)*pow(1.-abs(dot(v,n)),3.);
-  #endif
-  if(max(max(tint.r,tint.g),tint.b)>1.01)col=max(col,base*.88);
   #ifdef HAND
-    vec3 key=normalize(vec3(-.65,.65,.32));
+    // Keep the silhouette readable in darkness. Let the floor palette colour
+    // the fill and let nearby lights move across the blade as the player turns.
+    vec3 key=mat3(handToWorld)*normalize(vec3(-.65,.65,.32));
     float lit=max(dot(n,key),0.);
-    col=base*(vec3(.48,.54,.65)+vec3(.8,.8,.84)*lit+vec3(.62,.27,.052)*max(0.,n.x));
-    col+=base*(flare*.14+bounce*(.25+.75*abs(n.x)));
-    col+=pow(max(dot(n,normalize(v+key)),0.),12.)*vec3(.26,.25,.24)*base;
+    float rim=max(0.,dot(n,handToWorld[0].xyz));
+    vec3 fill=vec3(.41,.43,.47)+.62*lit+.28*(haze-vec3(.2));
+    vec3 col=base*(fill+lampColor*.14*rim+min(light,vec3(1.6))*.47+flare*.14);
+    col+=base*.24*pow(max(dot(n,normalize(v+key)),0.),12.);
+    col+=lampColor*(.12*shine+.035*reflected);
     if(max(max(tint.r,tint.g),tint.b)>1.01)col=max(col,base);
   #else
+    vec3 bolt=flash-pos;
+    float ao=.74+.26*smoothstep(0.,.52,pos.y);
+    ao*=.69+.31*smoothstep(.19,.91,openness(room));
+    light+=flare*(.32+.68*max(dot(n,normalize(bolt)),0.))/(1.+.48*dot(bolt,bolt));
+    vec3 col=base*light*ao+lampColor*.144*shine;
+    #ifndef ACTOR
+      // Broad, broken reflections on stone paving. Leave rugs and timber matte.
+      if(n.y>.7 && pos.y<.08 && tex.y>.75 && tex.x>.25 && tex.x<.5){
+        float polish=smoothstep(.08,.55,albedo.r);
+        col+=(lampColor*reflected+vec3(1.,.65,.18)*shrineLight)*(.12+.49*polish)*ao;
+      }
+      if(depth==5. && pos.y<1.95 && pos.y>-.08){
+        vec2 p=pos.xz;
+        float ripple=sin(p.x*6.+2.*sin(p.y*7.-time*1.5)+time)*sin(p.y*13.+sin(p.x*5.+time*2.));
+        float glint=smoothstep(.62,.97,ripple);
+        if(pos.y<.024 && n.y>.7){
+          col=mix(col,vec3(.02,.186,.187),.31);
+          col+=vec3(.23,.69,.59)*(glint*.36+shine*1.6+.2*pow(1.-abs(v.y),2.));
+        }else col+=vec3(.04,.18,.15)*glint*(1.-pos.y*.5);
+      }
+      if(depth==6. && tex.y>.75 && tex.x<.5 && albedo.r>.7 && albedo.b<.14)
+        col=max(col,albedo*(.85+.15*sin(pos.x*4.+time*2.+pos.z)));
+      if(depth==4. && tex.y>.75 && tex.x<.5)
+        col+=vec3(.135,.318,.382)*(.57*pow(1.-abs(dot(n,v)),3.)+shine*.84);
+    #endif
+    #ifdef ACTOR
+      col+=contact*(.26+.54*pow(1.-abs(dot(v,n)),2.)+.28*base);
+      col+=base*(vec3(.28,.28,.26)+vec3(.21,.23,.24)*max(0.,n.y));
+      col+=vec3(.36,.16,.04)*pow(1.-abs(dot(v,n)),3.);
+    #endif
+    if(max(max(tint.r,tint.g),tint.b)>1.01)col=max(col,base*.88);
     // Slow, uneven banks of mist drift along the floor in world space.
     float fog=smoothstep(3.3,17.6,d);
     float drift=sin(pos.x*.82+pos.z*.37+time*.23)*sin(pos.z*.69-pos.x*.28-time*.16);
@@ -288,7 +308,7 @@ export function materials() {
     gridUV: { value: new T.Vector2() },
     shrine: { value: new T.Vector4(0, 0, 0, 0) },
     shaft: { value: new T.Vector2(999, 999) },
-    bounce: { value: new T.Vector3() },
+    handToWorld: { value: new T.Matrix4() },
     ambient: { value: new T.Vector3() },
     lampColor: { value: new T.Vector3() },
     depth: { value: 1 },

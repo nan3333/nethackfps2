@@ -179,6 +179,71 @@ export function blessing(view, time, source) {
   })
 }
 
+// One pair of rails and a marching chevron per threatened tile. Reuse
+// them while the turn is paused and after loading a saved windup.
+export function royalTrail(scene) {
+  const group = new T.Group()
+  scene.add(group)
+  const cells = Array.from({ length: 10 }, () => {
+    const cell = new T.Group()
+    group.add(cell)
+    const marks = pieces(cell, 4, rites.charge.color, new T.BoxGeometry(1, 1, 1))
+    for (let i = 0; i < 2; i++) {
+      const sign = i ? 1 : -1
+      marks[i].scale.set(0.066, 0.045, 2.26)
+      marks[i].position.x = sign * 0.88
+      marks[i + 2].scale.set(0.8, 0.05, 0.16)
+      marks[i + 2].rotation.y = sign * 0.65
+      marks[i + 2].position.x = sign * 0.28
+    }
+    return cell
+  })
+  return (aim, t) => {
+    group.visible = !!aim?.lane
+    if (!group.visible) return
+    const yaw = Math.atan2(aim.x - aim.from.x, aim.z - aim.from.z)
+    cells.forEach((cell, i) => {
+      const p = aim.lane[i]
+      cell.visible = !!p
+      if (!p) return
+      cell.position.set(p.x * tile, 0.09, p.z * tile)
+      cell.rotation.y = yaw
+      cell.children[0].material.opacity = 0.72 + 0.26 * Math.cos(6 * t - i * 1.4)
+    })
+  }
+}
+
+export function royalRush(view, now, event) {
+  const { m, aim, contact, escaped } = event
+  const start = point(aim.from, 0.65),
+    end = point(m, 0.65)
+  const color = rites.charge.color
+  const group = new T.Group()
+  const sparks = pieces(group, 36, color)
+  const dust = view.sprite(group, color, 3.4, 3.4, 0.7)
+  const duration = contact - event.delay
+  play(view, now + event.delay, duration + 0.56, group, (t) => {
+    const age = t - now - contact
+    group.visible = age >= -duration
+    if (!group.visible) return
+    const fly = clamp(1 + age / duration),
+      burst = clamp(age / 0.56)
+    dust.position.lerpVectors(start, end, fly)
+    dust.material.opacity = (0.46 + 0.44 * Math.exp(-Math.abs(age) * 20)) * (1 - burst)
+    sparks.forEach((p, i) => {
+      const angle = i * 2.4
+      const r = 0.5 + (escaped ? 3 : 1.4) * burst
+      p.position.lerpVectors(start, end, clamp(fly - 0.02 * (i % 11) * (1 - fly)))
+      p.position.x += r * Math.sin(angle)
+      p.position.z += r * Math.cos(angle)
+      p.position.y += 0.21 * (i % 6) + burst * (3.8 + (i % 4) - 7 * burst)
+      p.rotation.z = angle + burst * 5
+      p.scale.set(0.07, 0.24, 0.07).multiplyScalar(1 - burst)
+    })
+    light(view, dust.position, color, (1 - burst) * (1 + 3 * Math.exp(-Math.abs(age) * 15)))
+  })
+}
+
 export function royalMagic(view, time, event) {
   const { m, aim, escaped } = event
   const kind = aim?.rite || 'rage'

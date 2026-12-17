@@ -1,6 +1,6 @@
 # NetHack FPS II · The Hollow Crown
 
-**[Play in your browser](https://nan3333.github.io/nethackfps2/)** · [Playtester changelog](CHANGELOG.md)
+**[Play in your browser](https://nan3333.github.io/nethackfps2/)** · [Download v1.2.0 for offline play](https://github.com/nan3333/nethackfps2/releases/download/v1.2.0/NetHack-FPS-II-v1.2.0.html) · [Playtester changelog](CHANGELOG.md)
 
 A browser-based roguelike with first- and third-person views built with Three.js and Web Audio. It follows [the original experiment](https://github.com/nan3333/nethackfps). The rules are an original implementation inspired by [NetHack's turn economy](https://github.com/NetHack/NetHack/blob/NetHack-5.0/src/allmain.c) and [Guidebook](https://github.com/NetHack/NetHack/blob/NetHack-5.0/doc/Guidebook.mn). This project is independent of the NetHack team and implements a subset of those concepts. It runs entirely in the browser.
 
@@ -38,7 +38,9 @@ On the descent, each floor tracks the turns you spend there, including return vi
 
 **The descent.** Defeat the Cinder King on the final floor. The character selector and opening scroll show the Crown depth. Guards watch the exits from depth 4 until the final floor. The automap remembers visited tiles and opened doors. The journal records your seed and recent events.
 
-**The Cinder King.** The King fights alone in the throne room. Each warning gives you one action. Step away from Cinderfall, jump over Ash tide, and hit the King to break Soul tithe before it drains health and mana. Below half health he casts more often. Freezing him interrupts one turn, then he resists another freeze until the fourth turn. Look for the golden light of the dropped crown.
+**The Cinder King.** The King fights alone in an 11 × 11 throne room with four pillars. Each warning gives you one action. Step off the marked tile for Cinderfall or jump in place over Ash tide. The King recovers for two turns after Cinderfall and one after Ash tide. Sidestep the gold line of Royal Charge to send him crashing into a wall or pillar for a two-turn stun. At half health he casts more often. Hit him to break Soul tithe and stagger him for two turns before it drains health and mana. A freeze interrupts one turn, then he resists another freeze until the fourth turn. Look for the golden light of the dropped crown.
+
+**Boss practice.** From the title screen, open **Choose character** or **New descent**. Select your class, difficulty and optional seed, then choose **Boss practice**. Start four tiles from the King at level 6, 7 or 8 depending on difficulty, with +2 starting gear and all spells learned. The exits are sealed. Claim the crown to finish. Press **P** and choose **Restart duel** to repeat the same fight. Practice leaves your saved descent and scores untouched. The title screen's **Changelog** also works offline.
 
 **The escape.** Pick up the Hollow Crown and climb back to depth 1. Taking the crown starts the escape music at 128 BPM. Every floor you climb increases the tempo, reaching 172 BPM on depth 1. Take the up ladder there to win. Each upward trip with the crown replaces the enemies on the destination floor. Each climb adds one effective depth, reaching 15, 19 or 23 at the entrance. The first returning floor has nine defenders plus your difficulty bonus. Another defender joins every two floors, with more frequent patrols and one extra patrol slot per floor. Enemies start at least four tiles from the landing. Rooms, opened doors, loot, shops, spent altars and your hound carry over. Repeating a climb refreshes the enemies at the same strength.
 
@@ -55,6 +57,7 @@ On the descent, each floor tracks the turns you spend there, including return vi
 | Use slot 2 (lightning bolt or frost nova by default) | Right click or 2 |
 | Cast lightning bolt even after learning frost nova | F |
 | Jump in place for one turn | Space |
+| Dodge in a direction | W, A, S or D + Space |
 | Take, climb, open, trade, feed | E while standing on a tile or facing an adjacent one |
 | Health, mana and bread by default | 3, 4, 5 |
 | Five more hotbar slots, initially empty | 6, 7, 8, 9, 0 |
@@ -85,7 +88,9 @@ On the descent, each floor tracks the turns you spend there, including return vi
 
 **Travel.** Lanterns mark shafts with wooden or rope ladders. Stand on the opening or face it from the next tile and press **E**. The entire climb takes one turn.
 
-**Dodge.** Salt revenants, forge automatons, rime moths and ash oracles can mark your tile. A glow and a warning signal that the shot arrives on the next turn. Move to a different tile, kill the foe or freeze it to interrupt. A jump in place leaves you exposed. Looking around or changing hotbar assignments is free.
+**Dodge.** Press a movement key and Space together to move up to two tiles in a single turn, or three as a Ranger. The four pips below your health refill over four turns. Enemies, walls and closed doors block your path. Crossing a trap triggers it and stops you. A blocked dodge costs nothing. On touchscreens, use the bottom row of arrows to dodge left, back or right.
+
+**Incoming shots.** Salt revenants, forge automatons, rime moths and ash oracles can mark your tile. A glow and a warning signal that the shot arrives on the next turn. Move to a different tile, kill the foe or freeze it to interrupt. A jump in place leaves you exposed. Looking around or changing hotbar assignments is free.
 
 **Learning spells.** Each newly generated floor has one codex in a room or a chest. Traders often stock a different one. Select **Read** in the backpack to learn the spell, gain two maximum mana and refill your mana. Watch the pages turn and the spell’s glowing symbol lift from the book. Reading takes one turn. Spare copies can be sold. Drag a learned spell onto any of slots 2 through 0. The Polar lens reduces all spell costs by one.
 

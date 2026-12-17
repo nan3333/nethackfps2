@@ -97,7 +97,7 @@ export function icon(k) {
     line(25, 11, 30, 6, gold, 2)
     dot(25, 11, 2, bronze)
     dot(25, 10, 1, hi)
-  } else if (k === 'helm') {
+  } else if (k === 'helm' || k === 'cowl' || k === 'horns') {
     const colors = {
       '#': '#160f17',
       S: '#596276',
@@ -110,8 +110,85 @@ export function icon(k) {
       R: red,
       r: '#741d17',
       o: '#ff8121',
+      V: '#9383ec',
+      v: '#50409f',
+      p: '#2b205c',
+      B: '#39cfff',
+      b: '#156487',
+      a: '#b74817',
+      A: '#f58834',
+      t: '#592719',
     }
-    const half = [
+    // Mirror each half, shading the right side of the face.
+    const cowl = [
+      '               #',
+      '              #V',
+      '             #VV',
+      '            #VVv',
+      '           #VVvp',
+      '          #VVvpY',
+      '         #VVvpYh',
+      '        #VVvpYhB',
+      '       #VVvpYhBw',
+      '      #VVvpYhYBb',
+      '     #VVvpYh##YB',
+      '     #VvpYh####Y',
+      '    #VVvYh######',
+      '    #VvpY#######',
+      '    #VvpY#b#####',
+      '    #VvpY#BBwb##',
+      '   #VVvpY##bBwB#',
+      '   #VvvpY####bb#',
+      '   #VvppY#######',
+      '  #VvvppY#Vv####',
+      '  #VvpppY#vVVVvv',
+      '  #VvpppY#pvVVVV',
+      ' #Vvp#ppY#ppvvVV',
+      ' #vp#VvpY#vpppvv',
+      '#vp#VVvpY##vvppp',
+      '#p#VVvvpY#Y#vvvp',
+      '##VVvvpppYhY#pvv',
+      '#VVvvpppp#YhY##p',
+      '#vvp#YYypp#YYyh#',
+      '#vp#YhhYypp##YYh',
+      '#p#YhBBhYyppp###',
+      '################',
+    ]
+    const horns = [
+      '  #             ',
+      ' #h#            ',
+      ' #h#            ',
+      '#hwY#        ###',
+      '#hwY#      ##llS',
+      '#hwYy#    #llSSs',
+      '#YwhYy#  #lSSss#',
+      ' #YwhYy##lSSss#Y',
+      ' #yYhYy#SlSSss#h',
+      '  #yYY#Yy#YYhhhY',
+      '   #yy#hYyhyYyhY',
+      '    ##yYYyYYhyYY',
+      '     #s#y####YYh',
+      '     #S#t#######',
+      '     #l#t#Aho##Y',
+      '     #S#t##AAo#h',
+      '     #s#at####tY',
+      '     ##aAttaaa#Y',
+      '    #taAatAAtatY',
+      '    #aAaaAtAaaAA',
+      '   #taAtAAaAt###',
+      '   #at#aAtataAaa',
+      '  #st#taAtAatAAa',
+      ' #lS#taatAAtAata',
+      ' #S##ta#tAatAata',
+      '#lS#Y#t#tatAa#tA',
+      '#S#YhY##ta#Aa#ta',
+      '#s#hYy#s#t#at#ta',
+      '#s#yY#sSs##t##ta',
+      '##yy#sSSss###s#t',
+      '#yy#sSSss##Yy###',
+      '################',
+    ]
+    const helm = [
       '             ###',
       '           ##YYY',
       ' #       ##llw#Y',
@@ -145,11 +222,13 @@ export function icon(k) {
       ' #R#yy##yrRRr###',
       ' ################',
     ]
+    const half = { cowl, horns, helm }[k]
+    const shade = { w: 'l', l: 'S', S: 's', h: 'Y', Y: 'y', V: 'v', v: 'p', A: 'a', a: 't' }
     half.forEach((row, y) =>
       [...row].forEach((v, x) => {
         if (v === ' ') return
         pixel(x, y, 1, 1, colors[v])
-        pixel(31 - x, y, 1, 1, colors[{ w: 'l', l: 'S', S: 's', h: 'Y', Y: 'y' }[v] || v])
+        pixel(31 - x, y, 1, 1, colors[shade[v] || v])
       })
     )
   } else if (['heal', 'ether', 'vial'].includes(k)) {

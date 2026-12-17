@@ -145,6 +145,7 @@ export const dirs = [
 export const dir = (a) => dirs[((Math.round((a * 4) / Math.PI) % 8) + 8) % 8]
 export const key = (x, z) => x + ',' + z
 export const sightRange = 12
+export const dodgeCooldown = 4
 const at = (a, x, z) => a.find((o) => o.x === x && o.z === z)
 const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z))
 const take = (a, v) => a.splice(a.indexOf(v), 1)
@@ -214,8 +215,9 @@ function floor(seed, d, mode, recruited, crown) {
   for (let i = 0; i < 9; i++) {
     const x = 5 + 9 * (i % 3),
       z = 5 + 9 * Math.floor(i / 3),
-      w = i === 7 ? 2 : pick([1, 2, 2, 3]),
-      h = i === 7 ? 2 : pick([1, 2, 3])
+      // Reserve a wall between the 11-tile throne hall and adjacent rooms.
+      w = i === 7 ? 2 : Math.min(d === crown && i < 3 ? 2 : 3, pick([1, 2, 2, 3])),
+      h = i === 7 ? 2 : Math.min(d === crown && i >= 3 && i < 6 ? 2 : 3, pick([1, 2, 3]))
     rooms.push({ x, z, w, h })
     for (let a = x - w; a <= x + w; a++) for (let b = z - h; b <= z + h; b++) carve(a, b)
     if (i % 3 < 2) links.push([i, i + 1])
@@ -250,9 +252,13 @@ function floor(seed, d, mode, recruited, crown) {
   const exit = pick([0, 1, 2])
   const arena = d === crown ? rooms[exit] : null
   if (arena) {
-    arena.w = arena.h = 3
-    for (let x = arena.x - 3; x <= arena.x + 3; x++)
-      for (let z = arena.z - 3; z <= arena.z + 3; z++) carve(x, z)
+    arena.w = arena.h = 5
+    for (let x = -5; x <= 5; x++)
+      for (let z = -5; z <= 5; z++) {
+        // Four solid piers break line of sight while leaving two outer lanes.
+        if (Math.abs(x) === 3 && Math.abs(z) === 3) delete tiles[key(arena.x + x, arena.z + z)]
+        else carve(arena.x + x, arena.z + z)
+      }
   }
   const { drops, stock, exclusive } = assortment(biome, rng(Math.imul(seed ^ d, 0x9e3779b1)))
   rooms.forEach(({ x, z, w, h }, i) => {
@@ -260,7 +266,7 @@ function floor(seed, d, mode, recruited, crown) {
     if (i === exit) {
       if (d === crown) {
         spawn(x, z, 'king')
-        put(x, z - 3, 'throne')
+        put(x, z - h, 'throne')
       } else put(x, z - 1, 'down')
     }
     if (i === 3) put(x, z, 'merchant', { stock, exclusive })
@@ -357,6 +363,34 @@ export class Game {
     }
     this.enter(1)
   }
+  static bossPractice(seed, role, name, difficulty) {
+    const game = new Game(seed, role, name, difficulty)
+    const s = game.s
+    s.bossPractice = true
+    game.enter(s.crownDepth)
+    const { f } = game,
+      { x, z } = f.arena
+    // Keep the actual generated arena, but close its exits for the practice run.
+    for (const id of Object.keys(f.tiles)) {
+      const [a, b] = id.split(',').map(Number)
+      if (!inside(f.arena, { x: a, z: b })) delete f.tiles[id]
+    }
+    s.levels = { [s.depth]: f }
+    f.rooms = [f.arena]
+    f.mobs = f.mobs.filter((m) => m.kind === 'king')
+    f.objects = f.objects.filter((o) => inside(f.arena, o))
+    f.seen = { ...f.tiles }
+    s.x = x
+    s.z = z + 4
+    s.level = 2 + s.crownDepth / 2
+    const [life, focus] = roles[role].growth
+    s.hp = s.max += (s.level - 1) * life
+    s.mp = s.mana += (s.level - 1) * focus
+    for (const item of s.pack) if (item.on) item.bonus = 2
+    s.learned = Object.values(codices).map((c) => c.spell)
+    s.shortcuts = { 1: 'bolt', 5: 'teleport', 6: 'ice', 7: 'aegis', 8: 'siphon', 9: 'lance' }
+    return game
+  }
   get biome() {
     return biomeAt(this.s.depth, this.s.crownDepth)
   }
@@ -411,6 +445,9 @@ export class Game {
   }
   get weaponRange() {
     return bowRange[this.weapon] ?? (this.weapon === 'pike' ? 2 : 1)
+  }
+  get dodgeWait() {
+    return Math.max(0, (this.s.dodgeReady || 0) - this.s.turn)
   }
   get boss() {
     if (!this.f.arena) return
@@ -949,7 +986,8 @@ export class Game {
       this.add(v)
       if (k === 'crown') {
         this.event('crowned')
-        this.say('Hollow Crown claimed · Climb to depth 1 and take the up ladder to escape.')
+        if (s.bossPractice) s.end = 'won'
+        else this.say('Hollow Crown claimed · Climb to depth 1 and take the up ladder to escape.')
       } else this.say('Picked up ' + items[k][0])
     }
     this.event('pickup', { o, kind: k })
@@ -1064,6 +1102,7 @@ export class Game {
     } else this.roam(pet)
   }
   reinforce() {
+    if (this.s.bossPractice) return
     const { s, f } = this,
       mode = difficulties[s.difficulty]
     // Legacy saves have no difficulty and keep their original fixed population.
@@ -1159,7 +1198,7 @@ export class Game {
       const range = distance(s, m)
       // Only nearby pursuers can follow around corners. Farther out they need a clear view.
       const tracking = m.alert && range <= 7
-      if (range > sightRange || (!tracking && !this.sight(m, s))) continue
+      if (range > sightRange || (!tracking && !this.sight(m, s) && !(m.kind === 'king' && m.alert))) continue
       if (!m.alert && range > 1) this.event('greet', { m })
       m.alert = true
       m.energy += foes[m.kind][3] * (s.effects.haste ? 0.5 : 1) * (this.load > this.capacity ? 1.5 : 1)
@@ -1232,6 +1271,40 @@ export class Game {
     this.reinforce()
     this.reveal()
   }
+  movePlayer(x, z) {
+    const s = this.s
+    if (s.pet?.x === x && s.pet.z === z) Object.assign(s.pet, { x: s.x, z: s.z })
+    s.x = x
+    s.z = z
+    const trap = this.f.objects.find((o) => o.kind === 'trap' && o.x === x && o.z === z)
+    if (!trap) return false
+    take(this.f.objects, trap)
+    if (this.wearing('basalt')) this.say('Basalt crushed the spikes')
+    else this.hurt(4 + s.depth, 'Spike trap')
+    return true
+  }
+  dodge(yaw) {
+    if (this.dodgeWait) {
+      this.say('Dodge ready in ' + this.dodgeWait + (this.dodgeWait === 1 ? ' turn' : ' turns'))
+      return false
+    }
+    const s = this.s,
+      [dx, dz] = dir(yaw)
+    const from = { x: s.x, z: s.z }
+    for (let i = 0; i < (s.role === 'Ranger' ? 3 : 2); i++) {
+      const x = s.x + dx,
+        z = s.z + dz
+      if (!this.clear(s.x, s.z, dx, dz) || !this.walk(x, z) || this.mob(x, z)) break
+      if (this.movePlayer(x, z)) break
+    }
+    if (!distance(s, from)) {
+      this.say('No room to dodge')
+      return false
+    }
+    s.dodgeReady = s.turn + 1 + dodgeCooldown
+    this.event('step', { from, dodge: true })
+    return true
+  }
   act(type, arg, yaw = this.s.yaw) {
     const s = this.s
     this.events = []
@@ -1253,19 +1326,12 @@ export class Game {
       if (m) this.strike(m)
       else if (this.tile(x, z) === '+') this.interact({ kind: 'door', x, z })
       else if (this.walk(x, z)) {
-        if (s.pet?.x === x && s.pet.z === z) Object.assign(s.pet, { x: s.x, z: s.z })
         this.event('step', { from: { x: s.x, z: s.z } })
-        s.x = x
-        s.z = z
-        const trap = this.f.objects.find((o) => o.x === x && o.z === z && o.kind === 'trap')
-        if (trap) {
-          take(this.f.objects, trap)
-          if (this.wearing('basalt')) this.say('Basalt crushed the spikes')
-          else this.hurt(4 + s.depth, 'Spike trap')
-        }
+        this.movePlayer(x, z)
       } else return []
       spent = true
     }
+    if (type === 'dodge') spent = this.dodge(arg ?? yaw)
     if (type === 'swing') {
       this.strike(this.target(yaw, this.weaponRange))
       spent = true
@@ -1325,7 +1391,7 @@ export class Game {
       }
     }
     if (spent && !s.end) this.tick()
-    else if (spent && s.end === 'dead') s.turn++
+    else if (spent && (s.end === 'dead' || s.bossPractice)) s.turn++
     return this.events
   }
 }

@@ -16,6 +16,7 @@ import {
   notify,
   panel,
   show,
+  teachDodge,
   updateAim,
   updateBelt,
 } from './ui.js'
@@ -56,6 +57,7 @@ let unlockTime = -Infinity,
 let resumeLook = false
 let pausePending = false
 let pendingGame
+let campaign
 let game = new Game(),
   muted = false,
   screen = '',
@@ -87,10 +89,11 @@ try {
   notify('Local save unavailable')
 }
 const keys = new Set()
+let stepAfter = 0
 let buffered,
   mouseReady = 0
 function save() {
-  if (onTitle) return
+  if (onTitle || game.s.bossPractice) return
   game.s.yaw = view.yaw
   try {
     localStorage.setItem(saveKey, JSON.stringify(game.s))
@@ -111,12 +114,16 @@ function menu(t = '', i = 0) {
   if (t !== 'prologue') pendingGame = null
   if (t === 'welcome') {
     if (!onTitle) save()
+    if (campaign) {
+      game = campaign
+      campaign = null
+    }
     onTitle = true
     document.body.classList.add('at-title')
     document.querySelector('#notices').replaceChildren()
     view.sync(backdrop)
   }
-  if (onTitle && !['new', 'controls', 'sound', 'scores', 'prologue'].includes(t)) t = 'welcome'
+  if (onTitle && !['new', 'controls', 'sound', 'scores', 'changelog', 'prologue'].includes(t)) t = 'welcome'
   else if (!onTitle && game.s.end && !['new', 'scores', 'prologue'].includes(t)) t = 'end'
   const paperWasOpen = !!screen && !['welcome', 'new'].includes(screen)
   if (!screen && t) {
@@ -156,7 +163,7 @@ function pause() {
 }
 function startPlaying() {
   onTitle = false
-  canResume = true
+  if (!game.s.bossPractice) canResume = true
   document.body.classList.remove('at-title')
   document.querySelector('#notices').replaceChildren()
   view.pitch = -0.025
@@ -253,7 +260,7 @@ function action(type, arg) {
     ['hand', 'body', 'neck', 'ring'].includes(items[arg?.kind]?.[1])
   if (view.busy || onTitle || (screen && !dressing && !(screen === 'shop' && type === 'trade'))) return
   if (performance.now() < ready && !screen) {
-    if (type === 'jump' || ready - performance.now() < 155) buffered = [type, arg]
+    if (type === 'jump' || type === 'dodge' || ready - performance.now() < 155) buffered = [type, arg]
     return
   }
   buffered = null
@@ -271,6 +278,8 @@ function action(type, arg) {
   const before = muted ? null : positions(game)
   const events = game.act(type, arg, view.yaw)
   stageCombat(events)
+  // A held direction must never spend the response turn of a royal warning.
+  if (events.some((e) => e.type === 'aim' && e.m.aim?.rite)) keys.clear()
   first = false
   dirty = true
   let delay = type === 'step' ? stepMs : 275
@@ -281,6 +290,9 @@ function action(type, arg) {
   if (events.some((e) => e.action === 'drink')) delay = 1040
   if (events.some((e) => e.action === 'eat')) delay = 790
   if (events.some((e) => e.type === 'cast')) delay = 410
+  if (type === 'dodge') delay = events.some((e) => e.dodge) ? 360 : 0
+  const rush = events.find((e) => e.type === 'attack' && e.aim?.rite === 'charge')
+  if (rush) delay = Math.max(delay, (rush.contact + 0.18) * 1000)
   if (!events.length && type === 'step') {
     ready = performance.now() + 70
     return
@@ -334,6 +346,7 @@ function action(type, arg) {
     }
   }
   if (before && !travel && !game.s.end) playMovement(game, view, before, events)
+  teachDodge(game, events)
   if (!travel) refresh(events)
   if (view.study) {
     keys.clear()
@@ -341,6 +354,7 @@ function action(type, arg) {
   }
   save()
   if (game.s.end) {
+    if (game.s.bossPractice) return menu('end')
     canResume = false
     scores = rank(scores, game.s)
     try {
@@ -460,6 +474,7 @@ function activate(cmd) {
     return menu('prologue')
   }
   if (cmd === 'descend' && screen === 'prologue' && pendingGame) {
+    campaign = null
     game = pendingGame
     return startPlaying()
   }
@@ -491,16 +506,28 @@ function activate(cmd) {
   if (cmd.startsWith('item')) return menu('character', +cmd.slice(4))
   if (cmd.startsWith('quick')) return hot(+cmd.slice(5))
   if (screen === 'new' && (cmd === 'next' || cmd === 'previous')) return cycleClass(cmd === 'next' ? 1 : -1)
-  if (screen === 'new' && cmd.startsWith('start-')) {
+  if (cmd === 'retry-boss' && game.s.bossPractice) {
+    const { seed, role, name, difficulty } = game.s
+    document.querySelector('#notices').replaceChildren()
+    game = Game.bossPractice(seed, role, name, difficulty)
+    return startPlaying()
+  }
+  if (screen === 'new' && (cmd.startsWith('start-') || cmd === 'practice-boss')) {
     document.querySelector('#notices').replaceChildren()
     const name = panel.querySelector('#hero').value.trim().slice(0, 16) || 'Aldric'
     const seed = panel.querySelector('#seed').value.trim()
-    pendingGame = new Game(
+    const options = [
       (/^\d+$/.test(seed) ? Number(seed) : Date.now()) >>> 0,
-      cmd.slice(6),
+      panel.dataset.role,
       name,
-      panel.querySelector('[name=difficulty]:checked').value
-    )
+      panel.querySelector('[name=difficulty]:checked').value,
+    ]
+    if (cmd === 'practice-boss') {
+      campaign ??= game
+      game = Game.bossPractice(...options)
+      return startPlaying()
+    }
+    pendingGame = new Game(...options)
     return menu('prologue')
   }
   if (screen === 'shop') {
@@ -545,6 +572,11 @@ function activate(cmd) {
   }
   if (cmd === 'left' || cmd === 'right') return look(((cmd === 'left' ? -1 : 1) * Math.PI) / 4)
   if (cmd === 'forward' || cmd === 'back') return action('step', view.yaw + (cmd === 'back' ? Math.PI : 0))
+  if (cmd.startsWith('dodge-'))
+    return action(
+      'dodge',
+      view.yaw + { 'dodge-left': -Math.PI / 2, 'dodge-right': Math.PI / 2, 'dodge-back': Math.PI }[cmd]
+    )
   if (cmd === 'interact' || cmd === 'swing' || cmd === 'jump') return action(cmd)
   menu(cmd === 'close' ? '' : cmd)
 }
@@ -564,10 +596,14 @@ panel.addEventListener('cancel', (ev) => {
 panel.addEventListener('close', () => {
   if (!panel.open && screen) menu()
 })
-function move() {
+function move(dodge = false) {
   const x = +keys.has('d') - keys.has('a'),
     z = +keys.has('w') - keys.has('s')
-  if (x || z) action('step', view.yaw + Math.atan2(x, z))
+  if (!x && !z) return false
+  stepAfter = 0
+  if (dodge) for (const key of moves) keys.delete(key)
+  action(dodge ? 'dodge' : 'step', view.yaw + Math.atan2(x, z))
+  return true
 }
 addEventListener('keydown', (ev) => {
   if (panel.querySelector('.deal[open]')) return
@@ -606,12 +642,22 @@ addEventListener('keydown', (ev) => {
   if (screen) return
   if (k === 'v') return toggleView()
   keys.add(k)
-  if (moves.includes(k)) move()
+  // Allow a movement + Space chord before committing the first step.
+  // A quick tap still moves immediately on key release.
+  if (moves.includes(k)) {
+    stepAfter = performance.now() + 105
+    return
+  }
+  if (k === ' ' && move(true)) return
   const slot = k.length === 1 ? controls.hotkeys.indexOf(k) : -1
   if (slot >= 0) return hot(slot)
   if (actions[k]) action(...actions[k])
 })
-addEventListener('keyup', (ev) => keys.delete(ev.key.length === 1 ? ev.key.toLowerCase() : ev.key))
+addEventListener('keyup', (ev) => {
+  const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key
+  if (stepAfter && moves.includes(k) && keys.has(k)) move()
+  keys.delete(k)
+})
 addEventListener('blur', () => {
   keys.clear()
   buffered = null
@@ -780,7 +826,7 @@ function draw(time) {
     if (x || z) look(x * dt * 2.33, z * dt * 1.6)
     if (time >= ready) {
       if (buffered) action(...buffered)
-      else move()
+      else if (time >= stepAfter) move()
     }
     if (dirty) {
       updateAim(game, view.yaw, first)

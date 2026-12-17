@@ -1,5 +1,36 @@
 # The Hollow Crown · Playtester changelog
 
+## v1.2.0 · Royal Charge
+
+[Play in your browser](https://nan3333.github.io/nethackfps2/) · [Download the offline game](https://github.com/nan3333/nethackfps2/releases/download/v1.2.0/NetHack-FPS-II-v1.2.0.html) · [Changes since v1.1.1](https://github.com/nan3333/nethackfps2/compare/v1.1.1...v1.2.0)
+
+The Cinder King can now charge across the throne room. Bait him into a pillar, dodge out of his path and use the opening to land a shot.
+
+### Make room for a shot
+
+- **Boss practice** starts a repeatable duel from character selection. Pick your class, difficulty and seed, then try the fight with upgraded gear and a full spellbook. Your saved descent and scores stay intact.
+- **Hold a direction and tap Space** to dodge up to two tiles in one turn, or three as a Ranger. Dodge recharges after four more turns. Space alone still jumps over Ash tide.
+- A tip shows how to dodge for up to **15 seconds** after you start moving. Until your first dodge, incoming volleys, Cinderfall and Royal Charge also show the keyboard or touch controls.
+- New throne rooms span **11 × 11 tiles**. Use the four pillars for cover, then move into the open lanes for a clear shot.
+- **Royal Charge** marks the King's path in gold. Step sideways before he rushes. A collision with a wall or pillar stuns him for two turns.
+- Watch the King lower his guard. You have two turns after Cinderfall, one after Ash tide and two if you break Soul tithe with a hit.
+
+### In the dungeon
+
+- A second instrument follows each melody from across the room. Soft stereo echoes give wind, water and fire more depth. Adjust them with the existing **Music** and **Ambience** sliders.
+- Each class has its own health portrait. Enemy labels have fainter frames and backgrounds.
+- First-person weapons catch nearby light, and the edges of the HUD pick up the colors of the floor.
+- The opening scroll has new pixel art and clearer escape instructions. Menu gems keep their shape on tall buttons.
+- Open **Changelog** from the title screen to read the latest changes, including offline.
+
+### What to try
+
+Open **Choose character** or **New descent**, select a Ranger and choose **Boss practice**. Watch for the gold line and try dodging sideways with **A + Space** or **D + Space** while facing the King. Press **P** and choose **Restart duel** to try the same fight again. Can you keep enough distance to use your bow?
+
+Already visited the throne room in a saved run? It keeps its original layout. Use Boss practice or a new descent to try the larger arena.
+
+To play offline, open the downloaded HTML file in a browser with WebGL 2. The website and each downloaded copy may have separate saves. For bug reports, include the title-screen version, browser, class, difficulty, seed and depth. The journal lists your seed.
+
 ## v1.1.1 · Safer loot and a faster escape
 
 [Play in your browser](https://nan3333.github.io/nethackfps2/) · [Download the offline game](https://github.com/nan3333/nethackfps2/releases/download/v1.1.1/NetHack-FPS-II-v1.1.1.html) · [Changes since v1.1.0](https://github.com/nan3333/nethackfps2/compare/v1.1.0...v1.1.1)

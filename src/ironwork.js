@@ -147,8 +147,24 @@ export function ironwork() {
       c.rotate(Math.PI / 2)
     }
   })
-  // Nine-slice bronze mount. The metal ends and garnets stay the same
-  // size when a caption stretches the central strip of dyed leather.
+  // Keep the garnets out of the stretchable sides of the bronze mount.
+  tile('garnet', 19, (c) => {
+    for (const [r, hi, lo] of [
+      [9, '#180e0a', '#180e0a'],
+      [8, '#fff0ae', '#81421c'],
+      [6, '#c38446', '#573119'],
+      [5, '#310f0b', '#190c0a'],
+      [3, '#ffb146', '#db300e'],
+    ]) {
+      for (let j = -r; j <= r; j++) {
+        const d = r - Math.abs(j)
+        c.fillStyle = j < 0 ? hi : lo
+        c.fillRect(9 - d, 9 + j, 2 * d + 1, 1)
+      }
+    }
+    c.fillStyle = '#fffac3'
+    c.fillRect(8, 7, 2, 2)
+  })
   for (const steel of [false, true])
     tile(steel ? 'steel' : 'mount', 48, (c, n) => {
       const rect = (x, y, w, h, color) => {
@@ -215,23 +231,7 @@ export function ironwork() {
             rect(7, y - 1, 3, 3, '#956839')
             rect(7, y - 1, 2, 1, '#eac58a')
           }
-          c.translate(n, 0)
-          c.scale(-1, 1)
-          continue
         }
-        for (const [r, hi, lo] of [
-          [9, '#180e0a', '#180e0a'],
-          [8, '#fff0ae', '#81421c'],
-          [6, '#c38446', '#573119'],
-          [5, '#310f0b', '#190c0a'],
-          [3, '#ffb146', '#db300e'],
-        ]) {
-          for (let j = -r; j <= r; j++) {
-            const d = r - Math.abs(j)
-            rect(9 - d, 24 + j, 2 * d + 1, 1, j < 0 ? hi : lo)
-          }
-        }
-        rect(8, 22, 2, 2, '#fffac3')
         c.translate(n, 0)
         c.scale(-1, 1)
       }

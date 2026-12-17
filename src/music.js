@@ -67,6 +67,27 @@ function note(ctx, output, time, pitch, span, volume, pan, voice) {
   }
 }
 
+// Double the melody from the far side of the room. A softer instrument
+// follows the same notes a fraction of a beat later, leaving the drums alone.
+function melody(ctx, output, time, pitch, span, volume, pan, voice, beat, urgent) {
+  note(ctx, output, time, pitch, span, volume * 0.96, pan, voice)
+  const soft = ['tide', 'reed', 'strings'].includes(voice)
+  const delay = beat * (urgent ? 0.25 : 0.375)
+  const color = soft ? 'lute' : 'strings'
+  const detune = pan < 0 ? 0.045 : -0.045
+  const echo = pitch + detune + (voice === 'drum' ? 12 : 0)
+  note(
+    ctx,
+    output,
+    time + delay,
+    echo,
+    beat * (soft ? 1.9 : 2.65),
+    volume * (urgent ? 0.29 : 0.43),
+    -pan * 2,
+    color
+  )
+}
+
 export function scoreTempo(track, mood, run) {
   if (mood === 'rage') return 128
   if (mood === 'king') return 100
@@ -92,8 +113,20 @@ function bar(ctx, output, depth, index, time, mood, bpm) {
   const a = root + phrase[i * 2],
     b = root + phrase[i * 2 + 1]
   const lead = bright ? 0.065 : 0.033
-  sound(0, a, voice === 'drum' ? 0.6 : 3.4, lead, -0.33)
-  if (variation !== 2 || i % 2) sound(voice === 'tide' ? 1.5 : 2, b, 2.8, lead * 0.72, 0.37)
+  melody(ctx, output, time, a, beat * (voice === 'drum' ? 0.6 : 3.4), lead, -0.33, voice, beat, chase || duel)
+  if (variation !== 2 || i % 2)
+    melody(
+      ctx,
+      output,
+      time + beat * (voice === 'tide' ? 1.5 : 2),
+      b,
+      beat * 2.8,
+      lead * 0.72,
+      0.37,
+      voice,
+      beat,
+      chase || duel
+    )
   if (variation === 1 || bright) sound(3, b + 12, 1.8, lead * 0.36, 0.06, bright ? 'glass' : 'lute')
   if (voice === 'harp' || voice === 'tide' || bright) {
     for (let j = 0; j < 4; j++)
@@ -158,7 +191,18 @@ export function createScore(ctx, bus) {
       const output = line()
       const [root, , voice, , phrase] = scores[depth]
       for (const [i, key] of phrase.slice(0, 3).entries())
-        note(ctx, output, ctx.currentTime + i * 0.21, root + key, 1.05, 0.055, 0, voice)
+        melody(
+          ctx,
+          output,
+          ctx.currentTime + i * 0.21,
+          root + key,
+          1.05,
+          0.055,
+          i % 2 ? 0.3 : -0.3,
+          voice,
+          0.5,
+          false
+        )
     },
   }
 }

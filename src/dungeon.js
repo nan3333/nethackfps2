@@ -176,7 +176,12 @@ export function section(f, X, Z, seed, lamps, mat, depth, level = depth) {
         block(0, 4.92, 2.4, 0.16, 0.4, 0xb0a595, 0.23)
         block(0, 5.28, 2.4, 0.51, 0.42, 0x877a70, 0.3)
         const special = j === 21 && v === -1 && Math.abs(i - 14) <= 2
-        const fixture = !special && j < 20 && r() < 0.18
+        const pier = f.arena && Math.abs(i + u - f.arena.x) === 3 && Math.abs(j + v - f.arena.z) === 3
+        if (pier) {
+          for (const y of [0.7, 3.9, 4.3]) block(0, y, 2.43, 0.09, 0.22, gold, 0.15)
+          block(0, 4.1, 2.42, 0.18, 0.22, [1.6, 0.13, 0.023], 0.12)
+        }
+        const fixture = pier ? v === Math.sign(j + v - f.arena.z) : !special && j < 20 && r() < 0.18
         if (fixture) torch(b, lamps, wx - u * 0.14, wz - v * 0.14, -u, -v)
         else if (
           !special &&

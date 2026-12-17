@@ -1,6 +1,6 @@
 import { rng } from './game.js'
 
-// World surfaces and light are paired. Gear, creatures and the HUD keep their own palette.
+// World surfaces, held gear and HUD highlights share the biome's lighting palette.
 export const themes = [
   {
     haze: [0.105, 0.245, 0.3],

@@ -55,12 +55,12 @@ export function advance(actor, t, delta, facing, frozen, aiming) {
   const { g, move } = actor
   let walk = 0
   if (move) {
-    const u = clamp((t - move.t) / 0.216, 0, 1)
+    const u = clamp((t - move.t) / (move.duration ?? 0.216), 0, 1)
     const travel = lerp(u, ease(u, 0, 1), 0.46)
     g.position.x = lerp(move.from.x, move.x, travel)
     g.position.z = lerp(move.from.z, move.z, travel)
     walk = pulse(u, 0, 0.21, 0.76, 1)
-    actor.gait = travel * 2 * PI
+    actor.gait = travel * 2 * PI * (move.rush ? Math.max(1, Math.round(move.duration * 6)) : 1)
     facing += angle(move.heading - facing) * walk
     if (u === 1) actor.move = null
   }
@@ -115,6 +115,7 @@ export function react(actor, e, now, player) {
   personalMaterial(actor)
 }
 export function strikeAt(actor, e, now) {
+  if (actor.kind === 'king') actor.restAt = now + e.contact
   actor.attacks.push({ at: now + e.delay, pace: e.pace, ranged: !!e.aim, target: e.target ?? e.aim })
 }
 
@@ -169,6 +170,17 @@ function biped(actor, motion) {
   body.position.x -= 0.061 * stride
   p.head.rotation.y -= 0.118 * sway + 0.18 * (strike - wind)
   p.head.rotation.x += 0.079 * wind - 0.084 * strike
+  // Lower the shoulder for the rush, then buckle onto a planted leg.
+  // Apply the weight shift before solving the feet so the soles stay put.
+  const rest = (actor.rest ?? 0) * (1 - fall)
+  const brace = (actor.braced ?? 0) * (1 - fall)
+  if (k === 'king') {
+    body.position.y -= 0.42 * rest + 0.16 * brace
+    body.rotation.x += 0.25 * rest + 0.21 * brace
+    body.rotation.z -= 0.13 * rest
+    p.head.rotation.x += 0.34 * rest - 0.12 * brace
+    p.head.rotation.z += 0.13 * rest * sin(motion.clock * 4)
+  }
   inverse.copy(body.quaternion).invert()
   for (const s of sides) {
     const arm = p['arm' + s],
@@ -203,6 +215,9 @@ function biped(actor, motion) {
       blade && !claw ? 0.61 * wind - 0.23 * strike - 0.39 * follow : s * 0.19 * raise
     )
     if (k === 'king') {
+      arm.rotation.x += rest * (blade ? 0.25 : -0.55) - 0.57 * brace
+      forearm.rotation.x -= 0.44 * rest + 0.5 * brace
+      arm.rotation.z += s * 0.25 * brace
       arm.rotation.x -= charge * (blade ? 1.19 : 0.34)
       forearm.rotation.z += charge * (blade ? 0.76 : -0.32)
     }

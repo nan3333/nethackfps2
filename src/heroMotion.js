@@ -80,6 +80,7 @@ export function animateHero(rig, blade, t, m = {}) {
     stride = 0,
     strafe = 0,
     jump = 0,
+    dodge = 0,
     landing = 0,
     reach = 0,
     phase = 0,
@@ -109,7 +110,7 @@ export function animateHero(rig, blade, t, m = {}) {
   const eating = motion === 'eat'
   const swallow = drink * Math.sin(useTime * 31)
   const crouch = 0.064 * hit + 0.038 * wind + 0.057 * release + 0.093 * reach + 0.069 * landing
-  const drop = walk * (0.079 + 0.033 * beat * beat) + crouch
+  const drop = walk * (0.079 + 0.033 * beat * beat) + crouch + 0.16 * dodge
   const sway = 0.042 * support * walk + 0.024 * strafe + 0.041 * wind - 0.05 * hit
   body.position.set(sway, -drop, 0.064 * hit - 0.036 * wind)
   body.rotation.y = angle ?? -0.16 + 0.305 * Math.sin(t * 0.81)
@@ -123,7 +124,7 @@ export function animateHero(rig, blade, t, m = {}) {
       0.4 * release +
       0.166 * gather +
       0.18 * drink,
-    0.055 * support * walk - 0.085 * strafe + 0.071 * wind - 0.1 * hit - 0.076 * drink
+    0.055 * support * walk - (0.085 + 0.28 * dodge) * strafe + 0.071 * wind - 0.1 * hit - 0.076 * drink
   )
   helm.rotation.set(
     0.017 * breath -

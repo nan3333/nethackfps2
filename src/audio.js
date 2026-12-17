@@ -91,6 +91,29 @@ function environment() {
     wet.connect(room)
     buses[key] = { dry, wet }
   }
+  // Two dark, offset reflections of the environment only. Keep bass, combat
+  // and positional footfalls out of these taps. No feedback or extra clocks.
+  const high = ctx.createBiquadFilter()
+  high.type = 'highpass'
+  high.frequency.value = 115
+  buses.ambience.dry.connect(high)
+  for (const [lag, pan, cutoff, level] of [
+    [0.089, -0.78, 2600, 0.22],
+    [0.157, 0.76, 1750, 0.18],
+  ]) {
+    const delay = ctx.createDelay()
+    delay.delayTime.value = lag
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'lowpass'
+    filter.frequency.value = cutoff
+    const spread = ctx.createStereoPanner()
+    spread.pan.value = pan
+    const reflection = ctx.createGain()
+    reflection.gain.value = level
+    high.connect(delay).connect(filter).connect(spread).connect(reflection)
+    reflection.connect(out)
+    reflection.connect(room)
+  }
   // Subtle distant wind, slowly changing in color.
   const air = ctx.createBufferSource(),
     low = ctx.createBiquadFilter(),
@@ -460,7 +483,11 @@ export function sound(e, listener) {
   if (e.type === 'move') return footfalls(e, listener)
   if (['idle', 'greet', 'attack', 'slain'].includes(e.type)) {
     if (e.aim?.rite) {
-      const pitch = { fall: 96, tide: 62, bind: 196 }[e.aim.rite]
+      const pitch = { fall: 96, tide: 62, bind: 196, charge: 48 }[e.aim.rite]
+      if (e.aim.rite === 'charge' && e.escaped) {
+        thump(680, 42, 0.88, 0.54, e.contact)
+        air(3800, 180, 0.44, 0.5, e.contact, 0.005)
+      }
       air(1850, 110, 0.42, 0.6, 0, 0.12, [-0.4, 0.4])
       thump(1680, pitch, 0.64, 0.59, e.contact)
       tone(pitch * 3, pitch * 0.6, 0.17, 0.64, e.contact, 0.012)
@@ -494,7 +521,8 @@ export function sound(e, listener) {
     case 'paper':
       return parchment(e.opening)
     case 'aim':
-      if (e.m?.aim?.rite) ring({ fall: 147, tide: 110, bind: 185 }[e.m.aim.rite], 0.126, 0, 0, 1.35)
+      if (e.m?.aim?.rite)
+        ring({ fall: 147, tide: 110, bind: 185, charge: 82 }[e.m.aim.rite], 0.126, 0, 0, 1.35)
       air(520, 2400, 0.24, 0.26, 0, 0.093)
       tone(260, 580, 0.075, 0.31, 0, 0.102)
       break
@@ -502,6 +530,7 @@ export function sound(e, listener) {
       for (const [i, f] of [147, 220, 294, 349, 440].entries()) ring(f, 0.071, i * 0.085, 0, 1.72)
       break
     case 'step': {
+      if (e.dodge) air(1800, 120, 0.31, 0.3, 0, 0.03)
       const side = (e.preview ? 0 : step++) % 2 ? -0.16 : 0.16
       const pace = jitter(1, 0.09)
       // Leather heel, the softer toe, and a few grains sliding under the sole.
