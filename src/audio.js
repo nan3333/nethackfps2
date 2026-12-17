@@ -1,7 +1,7 @@
 import { createScore } from './music.js'
 let score
-export function music(depth, quiet, mood) {
-  score?.play(muted || !levels.music || !levels.master ? null : depth, quiet, mood)
+export function music(depth, quiet, mood, run) {
+  score?.play(muted || !levels.music || !levels.master ? null : depth, quiet, mood, run)
 }
 let ctx,
   out,

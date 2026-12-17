@@ -97,6 +97,13 @@ try {
   await play()
   await page.locator('.belt').waitFor({ timeout: 5000 })
   await shot('hall')
+  // The starting goblin is visible two tiles away, beyond the sword's reach.
+  assert.match(await page.locator('#target').textContent(), /Goblin/)
+  assert.equal(await page.locator('#reticle.hot').count(), 0)
+  const targetBackground = await page.locator('#target').evaluate((el) => getComputedStyle(el).backgroundColor)
+  // The production build can round 50% alpha to either adjacent 8-bit value.
+  const alpha = targetBackground.match(/^rgba\(20, 15, 17, ([\d.]+)\)$/)?.[1]
+  assert(Math.abs(Number(alpha) - 0.5) <= 1 / 255, targetBackground)
   assert.equal((await page.locator('.belt .slot b').allTextContents()).join(''), '1234567890')
   const checkBelt = async (tab) => {
     const { width, height } = tab.viewportSize()
@@ -180,6 +187,7 @@ try {
   await press('w')
   assert.equal((await state()).turn, 1)
   await shot('combat')
+  assert.equal(await page.locator('#reticle.hot').count(), 1)
   for (let i = 0; i < 3 && !(await state()).kills; i++) await press('1')
   assert.equal((await state()).kills, 1)
   assert(!(await state()).levels[1].objects.some((o) => o.x === 13 && o.z === 21 && o.kind === 'saber'))
@@ -302,13 +310,39 @@ try {
   const beltTest = new Game(19)
   beltTest.f.mobs = [{ kind: 'knight', x: 14, z: 21, hp: 48, max: 48, energy: 0 }]
   await loadScene('empty-belt', beltTest)
+  const liveBar = page.locator('#hud .belt')
+  const lastSlot = page.locator('[data-do=quick9]')
+  const fullSize = (await page.locator('[data-do=quick0]').boundingBox()).width
+  const compactBar = (await liveBar.boundingBox()).width
+  for (const element of [liveBar, lastSlot]) {
+    const background = await element.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return [style.backgroundImage, style.backgroundColor, style.boxShadow]
+    })
+    assert.deepEqual(background, ['none', 'rgba(0, 0, 0, 0)', 'none'])
+  }
+  const checkCompact = async () => {
+    const slot = await lastSlot.boundingBox()
+    assert(Math.abs(slot.width - fullSize / 2) < 1 && slot.height === slot.width)
+    assert((await lastSlot.evaluate((el) => Number(getComputedStyle(el).opacity))) < 1)
+  }
+  await checkCompact()
   await press('i')
+  const editorWidths = await page
+    .locator('.belt-editor .slot')
+    .evaluateAll((slots) => slots.map((slot) => slot.getBoundingClientRect().width))
+  assert.equal(editorWidths.length, 10)
+  assert(Math.max(...editorWidths) - Math.min(...editorWidths) < 1)
   await page.locator('[data-do=item5]').click()
   await page.locator('[data-do=bind9]').click()
   await press('i')
+  assert.equal((await lastSlot.boundingBox()).width, fullSize)
+  assert((await liveBar.boundingBox()).width > compactBar)
   await press('0')
   assert.equal((await state()).turn, 1)
-  assert.equal(await page.locator('[data-do=quick9]').getAttribute('title'), 'Empty')
+  assert.equal(await lastSlot.getAttribute('title'), 'Empty')
+  await checkCompact()
+  assert.equal((await liveBar.boundingBox()).width, compactBar)
   await press('h')
   const lastKey = page.locator('[data-hotkey="9"]')
   assert.equal(await lastKey.locator('option[value=w]').count(), 0)
@@ -336,12 +370,36 @@ try {
   blade.f.objects.push({ x: 14, z: 22, kind: 'saber' })
   blade.f.mobs = []
   await loadScene('saber-test', blade)
+  assert.equal(await page.locator('#prompt .upgrade').textContent(), '(+1)')
   await press('e')
-  assert((await state()).pack.some((o) => o.kind === 'saber' && o.on))
+  const pickedUp = (await state()).pack
+  assert(pickedUp.some((o) => o.kind === 'sword' && o.on))
+  const saberIndex = pickedUp.findIndex((o) => o.kind === 'saber' && !o.on)
+  assert(saberIndex >= 0)
   await press('i')
-  await page.locator('[data-do=item0]').click()
-  await page.locator('[data-do=use]').click()
-  assert((await state()).pack.some((o) => o.kind === 'sword' && o.on))
+  const itemMenu = page.locator('.item-menu:popover-open')
+  const rightClickItem = (index) => page.locator('[data-do=item' + index + ']').click({ button: 'right' })
+  await rightClickItem(4)
+  assert.deepEqual(await itemMenu.getByRole('menuitem').allTextContents(), ['Eat', 'Drop'])
+  const itemDetails = page.locator('#panel .detail h3')
+  assert.equal(await itemDetails.innerText(), 'Travel bread')
+  await press('Escape')
+  assert(await itemMenu.isHidden())
+  assert.equal(await itemDetails.innerText(), 'Travel bread')
+  assert(await page.locator('.grid').isVisible())
+  assert.equal((await state()).turn, 1)
+  await rightClickItem(saberIndex)
+  await itemMenu.getByRole('menuitem', { name: 'Equip' }).click()
+  assert((await state()).pack.some((o) => o.kind === 'saber' && o.on))
+  await rightClickItem(4)
+  await itemMenu.getByRole('menuitem', { name: 'Eat' }).click()
+  assert.equal((await state()).pack[4].n, 2)
+  assert.equal((await state()).turn, 3)
+  const armor = new Game(42)
+  armor.f.mobs = []
+  armor.f.objects.unshift({ x: 14, z: 22, kind: 'hide', bonus: 1 })
+  await loadScene('armor-comparison', armor)
+  assert.equal(await page.locator('#prompt .downgrade').textContent(), '(-1)')
   const collection = new Game(21)
   collection.s.pack = Object.keys(treasures).map((kind) => ({ kind, on: kind === 'trident' }))
   collection.f.mobs = []
@@ -507,7 +565,9 @@ try {
   await press('i')
   await page.locator('[data-do=item6]').click()
   await shot('new-book')
-  await page.locator('[data-do=use]').click()
+  await rightClickItem(6)
+  await shot('book-menu')
+  await itemMenu.getByRole('menuitem', { name: 'Read' }).click()
   assert((await state()).learned.includes('fireball'))
   await page.waitForSelector('body.reading', { state: 'attached', timeout: 1500 })
   await page.keyboard.press('Space')

@@ -144,6 +144,7 @@ export const dirs = [
 ]
 export const dir = (a) => dirs[((Math.round((a * 4) / Math.PI) % 8) + 8) % 8]
 export const key = (x, z) => x + ',' + z
+export const sightRange = 12
 const at = (a, x, z) => a.find((o) => o.x === x && o.z === z)
 const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z))
 const take = (a, v) => a.splice(a.indexOf(v), 1)
@@ -950,7 +951,6 @@ export class Game {
         this.event('crowned')
         this.say('Hollow Crown claimed · Climb to depth 1 and take the up ladder to escape.')
       } else this.say('Picked up ' + items[k][0])
-      if (items[k][1] === 'hand') this.equip(v)
     }
     this.event('pickup', { o, kind: k })
     take(this.f.objects, o)
@@ -1156,8 +1156,11 @@ export class Game {
         m.frozen--
         continue
       }
-      if (distance(s, m) > 7 || (!m.alert && !this.sight(m, s))) continue
-      if (!m.alert && distance(s, m) > 1) this.event('greet', { m })
+      const range = distance(s, m)
+      // Only nearby pursuers can follow around corners. Farther out they need a clear view.
+      const tracking = m.alert && range <= 7
+      if (range > sightRange || (!tracking && !this.sight(m, s))) continue
+      if (!m.alert && range > 1) this.event('greet', { m })
       m.alert = true
       m.energy += foes[m.kind][3] * (s.effects.haste ? 0.5 : 1) * (this.load > this.capacity ? 1.5 : 1)
       if (m.kind === 'king' && kingTurn(this, m)) {
@@ -1167,7 +1170,6 @@ export class Game {
       // Telegraph for one whole player action. Fast and burdened turns
       // cannot both prime and fire, and a sidestep always beats the shot.
       const volley = volleys[m.kind]
-      const range = distance(s, m)
       if (m.aim) {
         const aim = m.aim
         delete m.aim

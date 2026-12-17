@@ -162,7 +162,7 @@ async function checkSpace(page, src, rate, save) {
         ears.depth = depth
         listen(ears, true)
         for (const cue of event)
-          if (cue.type === 'score') music(cue.depth, false, cue.mood)
+          if (cue.type === 'score') music(cue.depth, false, cue.mood, cue.run)
           else sound(cue, ears)
         const buffer = await audio.startRendering()
         URL.revokeObjectURL(url)
@@ -213,7 +213,8 @@ async function checkSpace(page, src, rate, save) {
       for (let depth = 1; depth <= 12; depth++) {
         const regular = await sample([{ type: 'score', depth }], { ambience: 0 })
         for (const mood of depth === 8 ? ['escape', 'king', 'rage'] : ['escape']) {
-          const alternate = await sample([{ type: 'score', depth, mood }], { ambience: 0 })
+          const run = { crownDepth: 12, depth: depth === 8 ? 12 : depth > 8 ? depth - 1 : depth }
+          const alternate = await sample([{ type: 'score', depth, mood, run }], { ambience: 0 })
           assertScore(alternate, regular, mood, depth)
         }
       }

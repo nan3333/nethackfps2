@@ -6,7 +6,19 @@ import './style.css'
 import { ironwork } from './ironwork.js'
 import { Game, items, floors } from './game.js'
 import { View, stepMs } from './view.js'
-import { bindHint, confirmTrade, cycleClass, updateMode, hud, notify, panel, show, updateAim } from './ui.js'
+import {
+  bindHint,
+  confirmTrade,
+  cycleClass,
+  updateMode,
+  hud,
+  itemMenu,
+  notify,
+  panel,
+  show,
+  updateAim,
+  updateBelt,
+} from './ui.js'
 import { enable, sound, music, volumes, setVolumes, previewVolume } from './audio.js'
 import { hearing, playMovement, positions, soundscape } from './soundscape.js'
 import { rank } from './scores.js'
@@ -94,6 +106,7 @@ function refresh(events = []) {
 }
 function menu(t = '', i = 0) {
   if (view.busy) return
+  panel.querySelector('.item-menu')?.remove()
   if (!t && screen === 'sound' && !onTitle) t = 'menu'
   if (t !== 'prologue') pendingGame = null
   if (t === 'welcome') {
@@ -119,6 +132,7 @@ function menu(t = '', i = 0) {
   if (!t) {
     const visible = panel.open
     panel.close()
+    if (visible) updateBelt(game, controls.hotkeys)
     if (visible && paperWasOpen) roll(panel, false)
     dirty = true
     if (resumeLook) captureMouse(true)
@@ -370,6 +384,14 @@ function bindSlot(slot, kind, index = selected) {
     slot === null ? 'Default items restored.' : controls.hotkeys[slot].toUpperCase() + ' · ' + items[kind][0]
 }
 let dragging
+panel.addEventListener('contextmenu', (ev) => {
+  const cell = ev.target.closest('.grid button[data-do]')
+  if (screen !== 'character' || !cell || !HTMLElement.prototype.showPopover) return
+  ev.preventDefault()
+  const index = Number(cell.dataset.do.slice(4))
+  menu('character', index)
+  itemMenu(game, index, controls.hotkeys, ev.clientX, ev.clientY)
+})
 function endDrag() {
   dragging = null
   panel.querySelectorAll('.drop-target').forEach((b) => b.classList.remove('drop-target'))
@@ -456,6 +478,11 @@ function activate(cmd) {
     return
   }
   if (screen === 'character') {
+    if (cmd === 'companion') {
+      panel.querySelector('.item-menu')?.remove()
+      panel.querySelector('.companion')?.scrollIntoView({ block: 'nearest' })
+      return
+    }
     if (cmd.startsWith('spell-')) return menu('character', cmd.slice(6))
     if (cmd === 'reset-belt') return bindSlot(null)
     if (cmd === 'ready-magic') return bindSlot(1, game.s.pack[selected].kind)
@@ -775,7 +802,7 @@ function draw(time) {
         : game.crowned
           ? 'escape'
           : undefined
-  music(document.hidden ? null : score, !!screen && screen !== 'welcome', mood)
+  music(document.hidden ? null : score, !!screen && screen !== 'welcome', mood, game.s)
   const traveling = !!view.trip,
     reading = !!view.study
   view.render(onTitle ? backdrop : game, time / 1000, dt, onTitle)

@@ -3,6 +3,22 @@ import assert from 'node:assert/strict'
 import { Game, difficulties, foes, key } from '../src/game.js'
 import { rank, result } from '../src/scores.js'
 import { ropeAt } from '../src/shaft.js'
+import { scoreTempo } from '../src/music.js'
+
+test('Escape music quickens on every climb regardless of biome order or route length', () => {
+  for (const difficulty of Object.keys(difficulties)) {
+    const game = new Game(19, 'Warden', 'Aldric', difficulty)
+    let last = 0
+    for (let depth = game.s.crownDepth; depth >= 1; depth--) {
+      game.enter(depth)
+      const bpm = scoreTempo(game.biome, 'escape', game.s)
+      assert(bpm > last && bpm > scoreTempo(game.biome), difficulty + ' depth ' + depth)
+      if (depth === game.s.crownDepth) assert.equal(bpm, scoreTempo(game.biome, 'rage'))
+      last = bpm
+    }
+    assert.equal(last, 172)
+  }
+})
 
 test('each shaft has matching ladder materials upstairs and downstairs', () => {
   const types = new Set()

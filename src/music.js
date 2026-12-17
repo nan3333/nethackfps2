@@ -67,11 +67,20 @@ function note(ctx, output, time, pitch, span, volume, pan, voice) {
   }
 }
 
-function bar(ctx, output, depth, index, time, mood) {
-  const [root, bpm, voice, bass, phrase] = scores[depth]
+export function scoreTempo(track, mood, run) {
+  if (mood === 'rage') return 128
+  if (mood === 'king') return 100
+  if (mood !== 'escape') return scores[track][1]
+  // The throne is track 8 even on longer routes. Follow actual floors climbed.
+  const progress = (run.crownDepth - run.depth) / (run.crownDepth - 1)
+  return 128 + Math.round(44 * progress)
+}
+
+function bar(ctx, output, depth, index, time, mood, bpm) {
+  const [root, , voice, bass, phrase] = scores[depth]
   const chase = mood === 'escape'
   const duel = mood === 'king' || mood === 'rage'
-  const beat = 60 / (chase ? 62 + bpm * 0.73 : duel ? (mood === 'rage' ? 128 : 100) : bpm)
+  const beat = 60 / bpm
   const i = index % 4,
     variation = Math.floor(index / 4) % 4
   const base = root + bass[i],
@@ -102,6 +111,10 @@ function bar(ctx, output, depth, index, time, mood) {
     }
     for (const t of duel ? [0, 0.75, 2, 2.75, 3.5] : [0, 1.5, 2, 3.5])
       sound(t, root - 7, 0.86, 0.046, 0, 'drum')
+    if (chase && bpm >= 158) {
+      // A short pickup leads into each downbeat on the final stretch.
+      sound(3.75, root, 0.34, 0.028, 0.12, 'drum')
+    }
     if (duel || i === 3) sound(0, root + 12, 3.8, 0.034, 0.24, 'bell')
     if (mood === 'rage') for (const t of [1, 1.25, 3, 3.25]) sound(t, root, 0.38, 0.025, 0.15, 'drum')
   }
@@ -119,26 +132,27 @@ export function createScore(ctx, bus) {
     return g
   }
   return {
-    play(depth, quiet = false, mood) {
+    play(depth, quiet = false, mood, run) {
       const now = ctx.currentTime
-      if (current?.depth !== depth || current?.mood !== mood) {
-        if (current) current.output.gain.setTargetAtTime(0, now, 0.36)
+      const bpm = depth == null ? null : scoreTempo(depth, mood, run)
+      if (current?.depth !== depth || current?.mood !== mood || current?.bpm !== bpm) {
+        if (current) current.output.gain.setTargetAtTime(0, now, mood === 'escape' ? 0.15 : 0.36)
         current = null
         if (depth == null) return
         const output = line()
         output.gain.value = depth === scores.length - 1 ? 0.8 : 0
-        current = { depth, output, mood }
+        current = { depth, output, mood, bpm }
         next = now + 0.04
         index = 0
       }
       if (!current) return
       if (current.quiet !== quiet) {
         current.quiet = quiet
-        current.output.gain.setTargetAtTime(quiet ? 0.42 : 1, now, 0.31)
+        current.output.gain.setTargetAtTime(quiet ? 0.42 : 1, now, mood === 'escape' ? 0.14 : 0.31)
       }
       // Restart a late bar after a suspended tab instead of queuing missed notes.
       if (next < now) next = now + 0.02
-      if (next < now + 0.38) next += bar(ctx, current.output, depth, index++, next, mood)
+      if (next < now + 0.38) next += bar(ctx, current.output, depth, index++, next, mood, bpm)
     },
     preview(depth) {
       const output = line()

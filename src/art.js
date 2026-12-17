@@ -147,12 +147,25 @@ const fragment = `
  uniform sampler2D surface;
  uniform vec4 lamps[8];
  uniform vec3 lanterns[2];
+ uniform sampler2D floorPlan;
+ uniform vec2 gridUV;
+ uniform vec4 shrine;
+ uniform vec2 shaft;
+ uniform vec3 bounce;
  uniform float time,decay;
  uniform vec3 contact;
  uniform vec3 haze,ambient,lampColor,flash,flare;
  uniform float depth;
  varying vec3 pos,norm,tint;
  varying vec2 tex;
+ // Soft visibility at tile boundaries. Closed doors block light like masonry.
+ float openness(vec2 p) {
+   return texture2D(floorPlan,p*gridUV.x+gridUV.y).r;
+ }
+ float passage(vec2 a,vec2 b) {
+   float open=min(openness(mix(a,b,.34)),openness(mix(a,b,.67)));
+   return .055+.945*smoothstep(.26,.74,open);
+ }
  void main(){
   vec3 n=normalize(norm);
   vec3 v=cameraPosition-pos;
@@ -164,29 +177,51 @@ const fragment = `
   #ifdef ACTOR
     if(decay>0. && grain<decay)discard;
   #endif
+  vec2 room=pos.xz+n.xz*.62;
   vec3 light=ambient*(.78+.32*n.y);
   light+=vec3(.82,.77,.72)*(.35+.65*max(0.,dot(v,n)))/(1.+.18*d*d);
   float shine=0.;
+  float reflected=0.;
   for(int i=0;i<8;i++){
    vec3 l=lamps[i].xyz-pos;
-   float dst=length(l);
-   l/=max(dst,.001);
-   float flicker=1.+.042*sin(time*9.+lamps[i].x)+.029*sin(time*17.+lamps[i].z);
-   float s=max(0.,1./(.92+dst*dst*.44)-.043)*flicker*lamps[i].w;
-   float lambert=.24+.76*max(dot(l,n),0.);
+   float r2=dot(l,l);
+   if(r2>64. || lamps[i].w==0.)continue;
+   float s=max(0.,1./(.96+r2*.38)-.04)*lamps[i].w;
+   s*=passage(room,lamps[i].xz);
+   l*=inversesqrt(max(r2,.0001));
+   float lambert=.16+.84*max(dot(l,n),0.);
    light+=lampColor*s*lambert;
-   shine+=pow(max(dot(n,normalize(l+v)),0.),22.)*s;
+   float glint=max(dot(n,normalize(l+v)),0.);
+   shine+=pow(glint,22.)*s;
+   reflected+=s*glint*glint*glint*glint;
   }
   for(int i=0;i<2;i++){
    vec3 l=lanterns[i]-pos;
    float s=max(0.,1./(.45+dot(l,l)*1.3)-.12);
-   light+=vec3(1.3,.56,.13)*s*(.38+.62*max(dot(n,normalize(l)),0.));
+   if(s>0.)light+=vec3(1.55,.74,.22)*s*(.38+.62*max(dot(n,normalize(l)),0.));
   }
-  float ao=.68+.32*smoothstep(0.,.38,pos.y);
+  vec3 gold=shrine.xyz-pos;
+  float shrineLight=0.;
+  if(shrine.w>0. && dot(gold,gold)<25.){
+    shrineLight=shrine.w*max(0.,1./(.56+dot(gold,gold)*.67)-.058)*passage(room,shrine.xz);
+    light+=vec3(1.98,1.24,.38)*shrineLight*(.3+.7*max(0.,dot(n,normalize(gold))));
+  }
+  // A cool pool of light below the opening contrasts with the ladder lantern.
+  vec2 offset=pos.xz-shaft;
+  vec3 sky=mix(vec3(.45,.66,1.),ambient, .32);
+  float skylight=1.-smoothstep(.3,1.55,dot(offset,offset));
+  light+=sky*skylight*(.28+.84*max(0.,n.y));
+  float ao=.74+.26*smoothstep(0.,.52,pos.y);
+  ao*=.69+.31*smoothstep(.19,.91,openness(room));
   vec3 bolt=flash-pos;
   light+=flare*(.32+.68*max(dot(n,normalize(bolt)),0.))/(1.+.48*dot(bolt,bolt));
   vec3 col=base*light*ao+lampColor*.144*shine;
   #if !defined(HAND) && !defined(ACTOR)
+    // Broad, broken reflections on stone paving. Leave rugs and timber matte.
+    if(n.y>.7 && pos.y<.08 && tex.y>.75 && tex.x>.25 && tex.x<.5){
+      float polish=smoothstep(.08,.55,albedo.r);
+      col+=(lampColor*reflected+vec3(1.,.65,.18)*shrineLight)*(.12+.49*polish)*ao;
+    }
     if(depth==5. && pos.y<1.95 && pos.y>-.08){
       vec2 p=pos.xz;
       float ripple=sin(p.x*6.+2.*sin(p.y*7.-time*1.5)+time)*sin(p.y*13.+sin(p.x*5.+time*2.));
@@ -211,17 +246,37 @@ const fragment = `
     vec3 key=normalize(vec3(-.65,.65,.32));
     float lit=max(dot(n,key),0.);
     col=base*(vec3(.48,.54,.65)+vec3(.8,.8,.84)*lit+vec3(.62,.27,.052)*max(0.,n.x));
-    col+=base*flare*.14;
+    col+=base*(flare*.14+bounce*(.25+.75*abs(n.x)));
     col+=pow(max(dot(n,normalize(v+key)),0.),12.)*vec3(.26,.25,.24)*base;
     if(max(max(tint.r,tint.g),tint.b)>1.01)col=max(col,base);
   #else
-    float fog=smoothstep(4.,19.,d);
-    col=mix(col,haze,fog*.86);
+    // Slow, uneven banks of mist drift along the floor in world space.
+    float fog=smoothstep(3.3,17.6,d);
+    float drift=sin(pos.x*.82+pos.z*.37+time*.23)*sin(pos.z*.69-pos.x*.28-time*.16);
+    float lowMist=(1.-smoothstep(.08,1.85+.6*drift,pos.y))*smoothstep(1.9,10.,d);
+    float veil=fog*.82+lowMist*(.21+.08*drift);
+    #ifdef ACTOR
+      // Retain a silhouette through the haze as a creature approaches.
+      veil*=.86;
+    #endif
+    col=mix(col,haze,min(.96,veil));
+    // Closest point on the visible ray to the shaft, clipped by the first surface.
+    vec2 toShaft=cameraPosition.xz-shaft;
+    if(dot(toShaft,toShaft)<225.){
+      float along=clamp(dot(toShaft,v.xz)/max(dot(v.xz,v.xz),.001),0.,d);
+      vec2 radial=toShaft-v.xz*along;
+      float height=cameraPosition.y-v.y*along;
+      float beam=1.-smoothstep(.08,1.4-.15*clamp(height,0.,5.5),dot(radial,radial));
+      float dust=.12+.035*sin(radial.x*19.+time*.4)+.021*sin(radial.y*37.-time*.32);
+      col+=sky*beam*dust*smoothstep(0.,1.5,along)*(1.-smoothstep(5.3,5.8,height))*(1.-fog);
+    }
     col=mix(col,vec3(.029,.039,.062),smoothstep(15.,30.,d));
   #endif
   gl_FragColor=vec4(floor(max(vec3(0.),col)*48.+grain)/48.,1.);
  }`
 export function materials() {
+  const floorPlan = new T.DataTexture(new Uint8Array(32 * 32), 32, 32, T.RedFormat)
+  floorPlan.minFilter = floorPlan.magFilter = T.LinearFilter
   const uniforms = {
     surface: { value: atlas() },
     time: { value: 0 },
@@ -229,6 +284,11 @@ export function materials() {
     contact: { value: new T.Vector3() },
     flash: { value: new T.Vector3() },
     flare: { value: new T.Vector3() },
+    floorPlan: { value: floorPlan },
+    gridUV: { value: new T.Vector2() },
+    shrine: { value: new T.Vector4(0, 0, 0, 0) },
+    shaft: { value: new T.Vector2(999, 999) },
+    bounce: { value: new T.Vector3() },
     ambient: { value: new T.Vector3() },
     lampColor: { value: new T.Vector3() },
     depth: { value: 1 },

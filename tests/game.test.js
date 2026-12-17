@@ -58,14 +58,22 @@ test('Looking around, inspecting items and blocked moves cost no time', () => {
   g.act('step', -Math.PI / 2)
   assert.equal(g.s.turn, 0)
 })
-test('Equipping a picked-up blade, curses, cleansing and dropping', () => {
+test('A cursed weapon only binds when deliberately equipped, not on pickup', () => {
   const g = new Game(42)
   g.s.x = 13
   g.s.z = 22
   g.f.objects.push({ kind: 'saber', x: 13, z: 21, curse: true })
-  assert(g.act('interact').some((v) => v.type === 'pickup'))
+  const sword = g.equipped('hand')
+  const events = g.act('interact')
+  assert(events.some((v) => v.type === 'pickup'))
+  assert(!events.some((v) => v.type === 'equip'))
+  assert.equal(g.equipped('hand'), sword)
+  assert.equal(g.belt[0], 'sword')
+  const saber = g.s.pack.find((o) => o.kind === 'saber')
+  assert(saber.curse && !saber.on)
+  g.act('use', saber)
   assert.equal(g.weapon, 'saber')
-  g.act('use', g.s.pack[0])
+  g.act('use', sword)
   assert.equal(g.weapon, 'saber')
   g.add({ kind: 'ward' })
   g.act('use', g.s.pack.at(-1))
@@ -110,6 +118,16 @@ test('A full descent, boss fight and return can be completed with normal turns',
   function campaign(seed, role) {
     const g = new Game(seed, role),
       s = g.s
+    const isUpgrade = (o) => {
+      if (o.on || o.curse) return false
+      const item = items[o.kind]
+      if (item?.[1] === 'body') return item[2] + (o.bonus || 0) > g.armor
+      return (
+        item?.[1] === 'hand' &&
+        !!bowRange[o.kind] === (role === 'Ranger') &&
+        item[2] + (o.bonus || 0) > g.stat('hand')
+      )
+    }
     let returning = false
     for (let i = 0; i < 1400 && !s.end; i++) {
       const aim = g.boss?.aim
@@ -137,20 +155,10 @@ test('A full descent, boss fight and return can be completed with normal turns',
           (o.kind === 'altar' && s.hp < s.max * 0.7) ||
           o.kind === 'heal' ||
           o.kind === 'ether' ||
-          (items[o.kind]?.[1] === 'body' &&
-            !o.curse &&
-            items[o.kind][2] + (o.bonus || 0) > g.armor &&
-            g.load + items[o.kind][3] <= g.capacity) ||
-          (items[o.kind]?.[1] === 'hand' &&
-            !!bowRange[o.kind] === (role === 'Ranger') &&
-            !o.curse &&
-            items[o.kind][2] + (o.bonus || 0) > g.stat('hand') &&
-            g.load + items[o.kind][3] <= g.capacity)
+          (isUpgrade(o) && g.load + items[o.kind][3] <= g.capacity)
       )
       if (loot) goal = loot
-      const upgrade = s.pack.find(
-        (o) => items[o.kind][1] === 'body' && !o.on && items[o.kind][2] + (o.bonus || 0) > g.armor
-      )
+      const upgrade = s.pack.find(isUpgrade)
       if (upgrade) {
         g.act('use', upgrade)
         continue
@@ -229,6 +237,49 @@ test('A full descent, boss fight and return can be completed with normal turns',
     }
   console.log('Winning seeds', wins)
   assert.equal(Object.keys(wins).length, Object.keys(roles).length)
+})
+
+test('A clear hallway draws monsters from twelve tiles without extending their attack reach', () => {
+  const g = new Game(6)
+  const m = { kind: 'oracle', x: 14, z: 10, energy: 0, hp: 17 }
+  g.f.mobs = [m]
+  g.f.tiles = {}
+  for (let z = 10; z <= 23; z++) g.f.tiles[key(14, z)] = '.'
+  g.act('wait')
+  assert(!m.alert, 'thirteen tiles away')
+  g.act('step', 0)
+  assert.equal(g.s.z, 22)
+  assert(m.alert)
+  assert.equal(m.z, 11)
+  assert(!m.aim)
+  g.act('wait')
+  assert.equal(m.z, 12)
+  assert.equal(g.s.hp, g.s.max)
+
+  // Break sight by stepping into a side passage. Even an alerted monster
+  // should stop tracking at this distance, despite having a walkable route.
+  g.f.tiles[key(15, 22)] = '.'
+  g.act('step', Math.PI / 2)
+  assert.equal(g.s.x, 15)
+  assert.equal(m.z, 12)
+  g.act('step', -Math.PI / 2)
+  assert.equal(m.z, 13)
+})
+
+test('Walls and closed doors block long-range detection until the way opens', () => {
+  const g = new Game(6)
+  const m = { kind: 'oracle', x: 14, z: 13, energy: 0, hp: 17 }
+  g.f.mobs = [m]
+  for (let z = 13; z <= 23; z++) g.f.tiles[key(14, z)] = '.'
+  delete g.f.tiles[key(14, 22)]
+  g.act('wait')
+  assert(!m.alert)
+  g.f.tiles[key(14, 22)] = '+'
+  g.act('wait')
+  assert(!m.alert)
+  g.act('interact')
+  assert(m.alert)
+  assert.equal(m.z, 14)
 })
 
 test('Melee, spellcasting and visibility respect a blocked corner', () => {

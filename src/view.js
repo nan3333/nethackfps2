@@ -19,6 +19,10 @@ import { key, items, foes, rng, volleys } from './game.js'
 
 export const stepMs = 216
 const clamp = (x, l = 0, h = 1) => Math.max(l, Math.min(h, x))
+function firelight(t, x, z) {
+  const phase = t * 9 + x * 11.7 + z * 5.2
+  return 1 + 0.055 * Math.cos(phase * 1.48) + 0.034 * Math.sin(phase * 0.68) + 0.023 * Math.sin(phase * 2.3)
+}
 function glowTexture(flame = false, hue = 0xff8423) {
   const c = document.createElement('canvas')
   c.width = c.height = flame ? 32 : 128
@@ -189,6 +193,18 @@ export class View {
   sync(game, events = []) {
     const { s, f } = game
     const traveled = this.f !== f
+    if (traveled || events.some((e) => e.type === 'open' && e.kind === 'door')) {
+      const { floorPlan, gridUV } = this.mat.uniforms
+      const { width, data } = floorPlan.value.image
+      gridUV.value.set(1 / (tile * width), 0.5 / width)
+      data.fill(0)
+      for (const [id, cell] of Object.entries(f.tiles)) {
+        const [x, z] = id.split(',').map(Number)
+        // A door is centered in its tile. Allow a little spill on its near face.
+        data[z * width + x] = cell === '+' ? 60 : 255
+      }
+      floorPlan.value.needsUpdate = true
+    }
     if (traveled) {
       if (this.town) {
         this.town.dispose()
@@ -201,6 +217,11 @@ export class View {
       this.effects = []
       this.lanterns.forEach(({ kind, g }, i) => {
         const shaft = f.objects.find((o) => o.kind === kind)
+        if (kind === 'up') {
+          const opening = this.mat.uniforms.shaft.value
+          if (shaft) opening.set(shaft.x * tile, shaft.z * tile)
+          else opening.setScalar(999)
+        }
         g.visible = !!shaft
         if (shaft) g.position.set(...lantern(shaft.x * tile, shaft.z * tile, kind === 'up'))
         else g.position.setScalar(999)
@@ -345,6 +366,11 @@ export class View {
         star.position.y = 0.68
       }
       if (k === 'chest') g.rotation.y = Math.PI / 5
+      if (k === 'altar') {
+        const halo = this.sprite(g, 0xffb32b, 3.25, 3.25, 0.45)
+        halo.position.y = 1.67
+        this.sprite(halo, 0xffe395, 0.18, 0.56, 0.48)
+      }
       g.position.set(o.x * tile, 0, o.z * tile)
       this.scene.add(g)
       this.actors.set(o, {
@@ -731,6 +757,8 @@ export class View {
     }
     dust.needsUpdate = true
     this.dust.frustumCulled = false
+    const shrine = this.mat.uniforms.shrine.value
+    shrine.w = 0
     for (const [o, a] of this.actors) {
       const { body, g } = a,
         k = a.kind
@@ -749,6 +777,14 @@ export class View {
       const turn = Math.atan2(dx, dz)
       if (a.prize) continue
       const phase = t * 3 + o.x * 57
+      if (
+        k === 'altar' &&
+        (!shrine.w || dx * dx + dz * dz < (shrine.x - cam.position.x) ** 2 + (shrine.z - cam.position.z) ** 2)
+      ) {
+        const pulse = 1 + 0.1 * Math.sin(t * 2.2)
+        shrine.set(g.position.x, 1.67, g.position.z, pulse)
+        g.children[1].material.opacity = 0.46 * pulse
+      }
       if (a.living) {
         const target = a.attacks[0]?.target ?? (t - a.strike < 0.37 ? a.target : null)
         const facing =
@@ -832,6 +868,7 @@ export class View {
       }
     )
     const lamps = this.mat.uniforms.lamps.value
+    const bounce = this.mat.uniforms.bounce.value.setScalar(0)
     const dist = ([x, , z]) => (x - cam.position.x) ** 2 + (z - cam.position.z) ** 2
     this.lights.sort((a, b) => dist(a) - dist(b))
     const cutoff = this.lights[lamps.length]
@@ -840,12 +877,20 @@ export class View {
       const loc = this.lights[i]
       if (!loc) return light.set(999, 999, 999, 0)
       const distance = Math.hypot(cam.position.x - loc[0], cam.position.z - loc[2])
-      light.set(...loc, T.MathUtils.smoothstep(radius - distance, 0, 3.6))
+      const intensity = T.MathUtils.smoothstep(radius - distance, 0, 3.6) * firelight(t, loc[0], loc[2])
+      light.set(...loc, intensity)
+      bounce.addScaledVector(
+        this.mat.uniforms.lampColor.value,
+        intensity * Math.max(0, 0.32 / (2 + distance ** 2) - 0.009)
+      )
     })
     this.torches.forEach(({ children, position, visible }) => {
       if (!visible) return
       const seed = position.x * 11.7 + position.z * 5.2
       const phase = t * 9 + seed
+      const intensity = firelight(t, position.x, position.z)
+      children[0].material.opacity = 0.42 * intensity
+      children[1].material.opacity = 0.52 * intensity
       children[2].scale.set(0.89 + Math.sin(phase) * 0.11, 0.94 + Math.cos(phase * 1.48) * 0.15, 1)
       children[2].material.rotation = Math.sin(phase) * 0.11
       for (let j = 3; j < children.length; j++) {

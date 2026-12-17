@@ -8,7 +8,18 @@ import { gild, ink, titleMark } from './lettering.js'
 import { inspectGear, prepareStudio, previewHero } from './portraits.js'
 import { img } from './icons.js'
 import { result } from './scores.js'
-import { items, volleys, foes, roles, floors, key, price, salePrice, difficulties } from './game.js'
+import {
+  items,
+  volleys,
+  foes,
+  roles,
+  floors,
+  key,
+  price,
+  salePrice,
+  difficulties,
+  sightRange,
+} from './game.js'
 const $ = (s) => document.querySelector(s)
 const pad = (n) => String(n).padStart(2, '0')
 const esc = (s) =>
@@ -20,6 +31,28 @@ const nameOf = (o, s) =>
   o.kind === 'vial' && s.identified
     ? s.identified + ' vial'
     : items[o.kind]?.[0] + (o.bonus ? ' +' + o.bonus : '')
+function gearChange(o, game) {
+  const [, slot, power] = items[o.kind]
+  if (o.on || !['hand', 'body', 'ring', 'neck'].includes(slot) || !game.equipped(slot)) return 0
+  return power + (o.bonus || 0) - game.stat(slot)
+}
+const signedChange = (delta) => '(' + (delta > 0 ? '+' : '') + delta + ')'
+function pickupLabel(o, game) {
+  const change = gearChange(o, game)
+  const label = 'Take ' + nameOf(o, game.s)
+  if (!change) return label
+  const slot = items[o.kind][1]
+  const stat = slot === 'ring' ? ' melee' : slot === 'neck' ? ' mana / 4 turns' : ''
+  return (
+    label +
+    ' <strong class="' +
+    (change > 0 ? 'upgrade' : 'downgrade') +
+    '">' +
+    signedChange(change) +
+    stat +
+    '</strong>'
+  )
+}
 const descriptions = {
   door: 'Open door',
   chest: 'Open chest',
@@ -36,28 +69,17 @@ export function notify(msg) {
   const el = $('#notices')
   if (el.children.length >= 3) el.firstChild.remove()
   el.append(p)
-  setTimeout(() => p.remove(), 2900)
+  p.addEventListener('animationend', () => p.remove(), { once: true })
 }
 function meter(value, max, icon) {
   const name = { heart: 'Health', gem: 'Mana', food: 'Hunger' }[icon]
-  return (
-    '<div class="meter ' +
-    icon +
-    (icon === 'food' && value <= 40 ? ' low' : '') +
-    '" aria-label="' +
-    name +
-    '" title="' +
-    name +
-    '"><div style="width:' +
-    (100 * value) / max +
-    '%"></div><span>' +
-    value +
-    ' <small>/</small> ' +
-    max +
-    '</span>' +
-    img(icon) +
-    '</div>'
-  )
+  const low = (icon === 'food' && value <= 40) || (icon === 'heart' && value <= max * 0.3)
+  const amount = Math.min(max, Math.max(0, value))
+  return `<div class="meter ${icon}${low ? ' low' : ''}" role="meter" aria-label="${name}" title="${name}"
+    aria-valuenow="${amount}" aria-valuemin="0" aria-valuemax="${max}">
+    <div style="width:${(100 * amount) / max}%"></div>
+    <span>${amount} <small>/</small> ${max}</span>${img(icon)}
+  </div>`
 }
 export const bindHint = 'Drag an item or spell here, or select it and tap a slot.'
 function spellbook(game, belt, selected, labels) {
@@ -75,27 +97,43 @@ function spellbook(game, belt, selected, labels) {
  <label>${ink('Spellbook')} <span>${game.s.mp} / ${game.s.mana} MP</span></label>
  <div>${entries}${game.spells.length === 1 ? '<small class="study">Read codices found in the dungeon or at traders.</small>' : ''}</div></div>`
 }
-function beltSlots(game, labels, editing = false) {
-  const s = game.s
-  return game.belt
-    .map((k, i) => {
-      const o = s.pack.find((o) => o.kind === k)
-      const qty = !k || i === 0 ? null : items[k][1] === 'cast' ? game.spellCost(k) : o ? '×' + (o.n || 1) : 0
-      return button(
-        (editing ? 'bind' : 'quick') + i,
-        '<b>' +
-          labels[i] +
-          '</b>' +
-          (k ? img(k) : '<span class="vacant" aria-hidden="true"></span>') +
-          (qty !== null ? '<em>' + qty + '</em>' : ''),
-        'slot ' + (!i ? 'active' : qty === 0 ? 'empty' : '')
-      )
-    })
+function beltSlots(game) {
+  return game.belt.map((k, i) => {
+    const o = game.s.pack.find((o) => o.kind === k)
+    const qty = !k || i === 0 ? null : items[k][1] === 'cast' ? game.spellCost(k) : o ? '×' + (o.n || 1) : 0
+    const icon = k ? img(k) : '<span class="vacant" aria-hidden="true"></span>'
+    return {
+      title: slotName(k),
+      compact: !k || qty === 0,
+      cls: !i ? 'slot active' : qty === 0 ? 'slot empty' : 'slot',
+      content: icon + (qty !== null ? '<em>' + qty + '</em>' : ''),
+    }
+  })
+}
+function beltEditor(game, labels) {
+  return beltSlots(game)
+    .map(({ content, cls }, i) => button('bind' + i, '<b>' + labels[i] + '</b>' + content, cls))
     .join('')
+}
+// Keep the buttons mounted so size transitions survive subsequent turns.
+export function updateBelt(game, hotkeys) {
+  const belt = $('#hud .belt')
+  const labels = hotkeys.toUpperCase()
+  beltSlots(game).forEach(({ title, compact, cls, content }, i) => {
+    const slot = belt.children[i] ?? belt.appendChild(document.createElement('button'))
+    const key = slot.firstElementChild ?? slot.appendChild(document.createElement('b'))
+    key.textContent = labels[i]
+    slot.dataset.do = 'quick' + i
+    slot.className = compact ? cls + ' compact' : cls
+    while (key.nextSibling) key.nextSibling.remove()
+    if (!compact) slot.insertAdjacentHTML('beforeend', content)
+    slot.title = title
+    slot.setAttribute('aria-label', labels[i] + ' · ' + title)
+  })
 }
 export function hud(game, hotkeys) {
   const s = game.s
-  const slots = beltSlots(game, hotkeys.toUpperCase())
+  if (!panel.open) updateBelt(game, hotkeys)
   const boss = game.boss
   const low = s.hp > 0 && s.hp <= s.max * 0.3
   const poison = s.effects.poison && !game.wearing('salt')
@@ -113,7 +151,7 @@ export function hud(game, hotkeys) {
         : effect + ' ' + turns
     ),
   ]
-  $('#hud').innerHTML = `
+  $('#readouts').innerHTML = `
  <div class="zone">
  <div class="location">${img('standard')}<div><h1>${gild(floors[game.biome - 1])}</h1><label>Depth ${pad(s.depth)} <i>◆</i> Turn ${s.turn}</label></div></div>
  <div class="zone-tools">
@@ -137,7 +175,6 @@ export function hud(game, hotkeys) {
  <div class="xp"><div style="width:${(s.xp / (s.level * 16)) * 100}%"></div></div></div>
  <div class="conditions">${conditions.filter(Boolean).join(' · ')}</div></div>
  <div id="reticle"><i></i></div><div id="prompt"></div><div id="target"></div>
- <div class="belt">${slots}</div>
  <div id="warning"></div>
  <div class="touch">${[
    ['left', '↶'],
@@ -151,11 +188,6 @@ export function hud(game, hotkeys) {
    .map(([k, v]) => button(k, v))
    .join('')}</div>
  `
-  game.belt.forEach((k, i) => {
-    const slot = $('.belt').children[i]
-    slot.title = slotName(k)
-    slot.setAttribute('aria-label', hotkeys[i].toUpperCase() + ' · ' + slot.title)
-  })
 }
 function map(canvas, g, yaw, full = false) {
   const c = canvas.getContext('2d'),
@@ -242,8 +274,10 @@ function compass(yaw) {
 export function updateAim(game, yaw, first) {
   map($('#radar'), game, yaw)
   compass(yaw)
-  const near = game.nearby(yaw),
-    m = game.target(yaw, game.weaponRange)
+  const near = game.nearby(yaw)
+  // Prefer the monster the equipped weapon would actually hit, even at the edge of a swing.
+  const inReach = game.target(yaw, game.weaponRange)
+  const m = inReach ?? game.target(yaw, sightRange)
   $('#target').innerHTML =
     m && m !== game.boss
       ? foes[m.kind][0] +
@@ -264,12 +298,12 @@ export function updateAim(game, yaw, first) {
     : threat
       ? volleys[threat.kind][0] + ' incoming · Move to dodge'
       : ''
-  $('#reticle').classList.toggle('hot', !!m)
+  $('#reticle').classList.toggle('hot', !!inReach)
   const v = near
     ? '<kbd>E</kbd> ' +
       (near.kind === 'up' && game.crowned && game.s.depth === 1
         ? 'Escape with the crown'
-        : descriptions[near.kind] || 'Take ' + nameOf(near, game.s))
+        : descriptions[near.kind] || pickupLabel(near, game))
     : first
       ? '<span class="intro">' + gild('Click to look') + '</span>'
       : ''
@@ -405,13 +439,9 @@ function attributes(o, game) {
   const value = power + (o.bonus || 0)
   const stats = []
   if (slot === 'hand' || slot === 'body') {
-    const old = game.stat(slot)
     const stat = slot === 'hand' ? 'Damage d' : 'Armor '
-    stats.push(
-      stat +
-        value +
-        (old && !o.on && value !== old ? ' (' + (value > old ? '+' : '') + (value - old) + ')' : '')
-    )
+    const change = gearChange(o, game)
+    stats.push(stat + value + (change ? ' ' + signedChange(change) : ''))
   } else if (slot === 'ring' && o.bonus) stats.push('+' + o.bonus + ' melee')
   else if (slot === 'neck' && o.bonus) stats.push('+' + o.bonus + ' mana / 4 turns')
   else if (slot === 'zap') stats.push('Base damage ' + power)
@@ -475,6 +505,70 @@ export function confirmTrade(game, cmd, commit) {
   )
   dialog.showModal()
   inspectGear(dialog, item.kind)
+}
+
+function itemActions(game, item, labels) {
+  const k = item.kind
+  const action = items[k][1]
+  const actions = []
+  const magic = !codices[k] && ['zap', 'read'].includes(action)
+  if (magic && game.belt[1] !== k) actions.push(['ready-magic', 'Set to ' + labels[1], 'primary'])
+  if (!['sell', 'relic', 'companion'].includes(action)) {
+    const use = ['hand', 'body', 'neck', 'ring'].includes(action)
+      ? item.on
+        ? 'Unequip'
+        : 'Equip'
+      : action[0].toUpperCase() + action.slice(1)
+    actions.push(['use', use, magic ? '' : 'primary'])
+  }
+  if (k !== 'crown' && k !== 'hound') actions.push(['drop', 'Drop'])
+  return actions
+}
+
+export function itemMenu(game, index, hotkeys, x, y) {
+  const item = game.s.pack[index]
+  const actions = itemActions(game, item, hotkeys.toUpperCase())
+  if (item.kind === 'hound') actions.push(['companion', 'Companion'])
+  if (!actions.length) return
+  const cell = $('.grid').children[index]
+  const popup = document.createElement('div')
+  popup.className = 'item-menu'
+  popup.popover = 'auto'
+  popup.setAttribute('role', 'menu')
+  popup.setAttribute('aria-label', nameOf(item, game.s))
+  popup.innerHTML = `<header>${img(item.kind)}${nameOf(item, game.s)}</header>
+    ${item.curse ? '<strong>Cursed</strong>' : ''}`
+  const buttons = actions.map(([cmd, label]) => {
+    const entry = document.createElement('button')
+    entry.setAttribute('role', 'menuitem')
+    entry.dataset.do = cmd
+    entry.textContent = label
+    popup.append(entry)
+    return entry
+  })
+  popup.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault()
+      ev.stopPropagation()
+      popup.hidePopover()
+      cell.focus({ preventScroll: true })
+    } else if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
+      ev.preventDefault()
+      const next = buttons.indexOf(document.activeElement) + (ev.key === 'ArrowUp' ? -1 : 1)
+      buttons[(next + buttons.length) % buttons.length].focus()
+    } else if (ev.key === 'Tab') popup.hidePopover()
+  })
+  popup.addEventListener('toggle', (ev) => {
+    if (ev.newState === 'closed') popup.remove()
+  })
+  panel.append(popup)
+  popup.showPopover()
+  const bounds = cell.getBoundingClientRect()
+  const left = x || bounds.left + bounds.width / 2
+  const top = y || bounds.bottom
+  popup.style.left = Math.max(6, Math.min(left, innerWidth - popup.offsetWidth - 6)) + 'px'
+  popup.style.top = Math.max(6, Math.min(top, innerHeight - popup.offsetHeight - 6)) + 'px'
+  buttons[0].focus({ preventScroll: true })
 }
 
 function previewOffers(game) {
@@ -555,7 +649,7 @@ export function show(game, type, yaw, index = 0, muted = false, controls, { onTi
    <section><label>${ink('Backpack')} <span style="float:right">Load ${game.load} / ${game.capacity}</span></label>
    <div class="grid">${s.pack.map((v, i) => button('item' + i, img(v.kind) + (v.on ? '<b>◆</b>' : belt.includes(v.kind, 1) ? '<b>' + labels[belt.indexOf(v.kind, 1)] + '</b>' : '') + (v.n > 1 ? '<em>' + v.n + '</em>' : ''), 'slot ' + (v === o ? 'active' : ''))).join('')}${Array.from({ length: Math.max(0, 14 - s.pack.length) }, () => '<div class="slot"></div>').join('')}</div>
    ${spellbook(game, belt, spell, labels)}
-   <div class="belt-editor"><div class="belt-label"><label>${ink('Hotbar')}</label><button data-do="reset-belt">Reset</button></div>${beltSlots(game, labels, true)}</div>
+   <div class="belt-editor"><div class="belt-label"><label>${ink('Hotbar')}</label><button data-do="reset-belt">Reset</button></div>${beltEditor(game, labels)}</div>
  <div id="belt-hint" role="status">${spell ? 'Choose any slot after the first for ' + items[spell][0] + '.' : bindHint}</div>
    ${
      spell
@@ -565,7 +659,9 @@ export function show(game, type, yaw, index = 0, muted = false, controls, { onTi
          : o
            ? `<div class="detail">${img(k)}<div><label>${o.on ? 'Equipped' : ready > 0 ? 'Ready · Key ' + labels[ready] : info[1]} ${o.curse ? ' · Cursed' : ''}</label><h3>${nameOf(o, s)}</h3><small>${attributes(o, game)}</small></div></div>
  <p>${codices[k] && game.spells.includes(codices[k].spell) ? 'Already learned. Sell this copy to a trader.' : info[4]}</p>
-    <div class="row actions">${!codices[k] && ['zap', 'read'].includes(info[1]) && game.belt[1] !== k ? button('ready-magic', 'Set to ' + labels[1], 'primary') : ''}${!['sell', 'relic'].includes(info[1]) ? button('use', o.on ? 'Unequip' : ['hand', 'body', 'neck', 'ring'].includes(info[1]) ? 'Equip' : info[1], !codices[k] && ['zap', 'read'].includes(info[1]) ? '' : 'primary') : ''}${k !== 'crown' ? button('drop', 'Drop') : ''}</div>`
+    <div class="row actions">${itemActions(game, o, labels)
+      .map((args) => button(...args))
+      .join('')}</div>`
            : '<p>Your pack is empty.</p>'
    }
    </section></div>`
@@ -682,7 +778,7 @@ export function show(game, type, yaw, index = 0, muted = false, controls, { onTi
     ${stat('Head bob', `<input type="checkbox" aria-label="Head bob" data-mouse="headBob" ${controls.headBob ? 'checked' : ''}>`)}
     ${bindings}
     ${stat('Sensitivity', `<input type="range" aria-label="Sensitivity" data-mouse="speed" min="25" max="250" step="5" value="${controls.speed}"><output>${controls.speed}%</output>`)}
-    <p class="tip"><strong>Gear</strong> Open your pack with I. Drag a weapon to the first slot to equip it. This costs one turn. Fire a bow with your attack key or button. Arrows are unlimited. Assign spells or usable items to any of the nine remaining slots for free.</p>
+    <p class="tip"><strong>Gear</strong> Open your pack with I. Right-click an item for actions like Eat, Read or Equip. Escape dismisses the item menu for free. Drag a weapon to the first slot to equip it for one turn. Arrows are unlimited. Assign spells or usable items to any of the nine remaining slots for free.</p>
     ${onTitle ? '' : button('menu', 'Pause menu', 'view-toggle')}</div>`
   } else if (type === 'shop') {
     const merchant = game.nearby(yaw)
@@ -807,6 +903,7 @@ export function show(game, type, yaw, index = 0, muted = false, controls, { onTi
     s.pack.forEach((o, i) => {
       const cell = $('.grid').children[i]
       cell.title = nameOf(o, s)
+      cell.setAttribute('aria-haspopup', 'menu')
       cell.draggable = items[o.kind][1] === 'hand' || game.usable.includes(o.kind)
       cell.setAttribute('aria-label', cell.title)
     })

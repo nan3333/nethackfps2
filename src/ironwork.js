@@ -4,9 +4,10 @@ import { rng } from './game.js'
 // the trim stay intact as the middle repeats around different sized panels.
 export function ironwork() {
   const random = rng(0x52a74)
-  function tile(name, size, paint) {
+  function tile(name, size, paint, height = size) {
     const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = size
+    canvas.width = size
+    canvas.height = height
     const c = canvas.getContext('2d')
     paint(c, size)
     document.documentElement.style.setProperty('--' + name, 'url(' + canvas.toDataURL() + ')')
@@ -257,5 +258,31 @@ export function ironwork() {
       }
       c.putImageData(pixels, 0, 0)
     })
+  }
+  // Short repeating strips keep the highlights at the same pixel scale as a
+  // meter drains. All three use the same bevel but different mineral colors.
+  for (const [name, colors] of [
+    ['ruby', ['#470d19', '#781222', '#a51326', '#cc2231', '#e94038', '#ff7351', '#ffc38a']],
+    ['sapphire', ['#101839', '#152a64', '#2043a0', '#2a60c9', '#377fe3', '#67b6ff', '#c3edff']],
+    ['amber', ['#401c10', '#763911', '#9d5314', '#c07718', '#df9a2b', '#ffc85a', '#ffed96']],
+  ]) {
+    tile(
+      name,
+      64,
+      (c, w) => {
+        const bands = [1, 5, 4, 4, 3, 3, 3, 2, 2, 1, 3, 0]
+        for (let y = 0; y < bands.length; y++) {
+          for (let x = 0; x < w; x++) {
+            const facet = (x + Math.floor(y * 0.65)) % 16
+            const gleam = facet < 3 && y < 5 ? 1 : 0
+            const grain = random()
+            const tone = bands[y] + gleam + (grain < 0.12 ? -1 : grain > 0.92 ? 1 : 0)
+            c.fillStyle = colors[Math.max(0, Math.min(6, tone))]
+            c.fillRect(x, y, 1, 1)
+          }
+        }
+      },
+      12
+    )
   }
 }

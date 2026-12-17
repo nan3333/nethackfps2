@@ -280,10 +280,14 @@ test('A chest gives one reward and takes exactly one turn, preserving equipment 
   const events = g.act('interact')
   assert.equal(events.find((e) => e.type === 'pickup').kind, 'rune')
   assert.equal(g.s.turn, 1)
-  assert.deepEqual(g.s.pack, [{ kind: 'rune', bonus: 3, curse: true, on: true }])
+  assert.deepEqual(g.s.pack, [{ kind: 'rune', bonus: 3, curse: true }])
+  assert.equal(g.weapon, 'fist')
   g.act('interact')
   assert.equal(g.s.pack.length, 1)
   assert.equal(g.s.turn, 1)
+  g.act('drop', g.s.pack[0])
+  assert.equal(g.s.pack.length, 0)
+  assert.equal(g.nearby(0).kind, 'rune')
 })
 test('Each codex appears on floors and at traders and teaches its spell once', () => {
   const shelf = new Set(),
