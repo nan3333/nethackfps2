@@ -310,11 +310,12 @@ function fly(actor, m) {
   const { body, parts: p, kind: k, chargePose: charge } = actor
   const { clock, phase, walk, breath, wind, strike, follow, kick, twist, fall, death, gaze } = m
   const moth = k === 'moth',
-    bat = k === 'bat',
-    fish = k === 'angler',
+    bat = k === 'bat' || k === 'wasp',
+    fish = k === 'angler' || k === 'ray',
     orb = k === 'oracle',
-    flight = bat || moth
+    flight = bat || moth || k === 'sentinel'
   const flap = sin(clock * (bat ? 18 : moth ? 8 : fish ? 5 : 2.5))
+  if (k === 'puff') body.scale.x = body.scale.z = 1 + 0.071 * breath + 0.23 * charge - 0.16 * strike
   const height = fish ? 1.082 : orb ? 1.471 : k === 'mask' ? 1.225 : 1.572
   const bank = walk * sin(phase) * 0.19 + (actor.bank ?? 0) * 0.23
   body.position.y =

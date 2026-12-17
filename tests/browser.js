@@ -69,6 +69,8 @@ try {
   await openMixer()
   const master = mixer.locator('[data-volume=master]')
   await master.press('PageDown')
+  await mixer.locator('[data-volume=music]').press('PageDown')
+  await mixer.locator('[data-do=preview-music]').click()
   await mixer.locator('[data-volume=movement]').press('Home')
   assert.equal(await mixer.locator('[data-do=preview-movement]').isDisabled(), true)
   await mixer.locator('[data-do=preview-calls]').click()
@@ -76,6 +78,7 @@ try {
   await page.reload({ waitUntil: 'networkidle' })
   await openMixer()
   assert.equal(await master.inputValue(), '90')
+  assert.equal(await mixer.locator('[data-volume=music]').inputValue(), '90')
   assert.equal(await mixer.locator('[data-volume=movement]').inputValue(), '0')
   assert.equal(await mixer.locator('[data-do=audio]').getAttribute('aria-pressed'), 'true')
   await mixer.locator('[data-do=audio]').click()
@@ -130,18 +133,19 @@ try {
   await shot('combat')
   for (let i = 0; i < 3 && !(await state()).kills; i++) await press('1')
   assert.equal((await state()).kills, 1)
-  await press('a')
+  assert(!(await state()).levels[1].objects.some((o) => o.x === 13 && o.z === 21 && o.kind === 'saber'))
+  await press('d')
+  await press('d')
+  await press('s')
+  const priorGold = (await state()).gold
   await press('e')
-  assert((await state()).pack.some((o) => o.kind === 'saber' && o.on))
+  assert.equal((await state()).gold, priorGold + 8)
   await shot('pickup')
   await page.reload({ waitUntil: 'networkidle' })
   await checkTitle(page, 'Continue')
   await shot('title-resume')
   await play()
-  assert((await state()).pack.some((o) => o.kind === 'saber' && o.on))
-  await press('i')
-  await page.locator('[data-do=item0]').click()
-  await page.locator('[data-do=use]').click()
+  assert.equal((await state()).gold, priorGold + 8)
   assert((await state()).pack.some((o) => o.kind === 'sword' && o.on))
   await press('p')
   await page.locator('[data-do=welcome]').click()
@@ -181,6 +185,7 @@ try {
   await page.locator('[data-do=start-Hexblade]').click()
   await page.waitForTimeout(520)
   await shot('commission')
+  assert.match(await page.locator('.oath').textContent(), /depth 10/)
   assert.deepEqual(await state(), beforePreview)
   assert.match(await page.locator('.oath h3').textContent(), /Rowan/)
   await page.keyboard.press('Enter')
@@ -221,6 +226,16 @@ try {
     await page.waitForTimeout(250)
     await shot(name)
   }
+  const blade = new Game(42)
+  blade.f.objects.push({ x: 14, z: 22, kind: 'saber' })
+  blade.f.mobs = []
+  await loadScene('saber-test', blade)
+  await press('e')
+  assert((await state()).pack.some((o) => o.kind === 'saber' && o.on))
+  await press('i')
+  await page.locator('[data-do=item0]').click()
+  await page.locator('[data-do=use]').click()
+  assert((await state()).pack.some((o) => o.kind === 'sword' && o.on))
   const collection = new Game(21)
   collection.s.pack = Object.keys(treasures).map((kind) => ({ kind, on: kind === 'trident' }))
   collection.f.mobs = []
@@ -386,6 +401,12 @@ try {
   await shot('new-book')
   await page.locator('[data-do=use]').click()
   assert((await state()).learned.includes('fireball'))
+  await page.waitForSelector('body.reading', { state: 'attached', timeout: 1500 })
+  await page.keyboard.press('Space')
+  await page.waitForTimeout(923)
+  await shot('reading')
+  await page.waitForSelector('body:not(.reading)', { state: 'attached', timeout: 3600 })
+  assert.equal((await state()).turn, 2)
   const wizard = new Game(3, 'Hexblade')
   wizard.f.mobs = [{ kind: 'knight', x: 14, z: 20, hp: 76, max: 76, energy: 0 }]
   wizard.s.hp = 6
@@ -433,10 +454,10 @@ try {
   assert.equal(walked.z, 23 - walked.turn)
   assert.equal(walked.hunger, walker.s.hunger - walked.turn)
   const views = []
-  for (let depth = 1; depth <= 8; depth++) {
-    const source = new Game(11)
+  for (let depth = 1; depth <= 12; depth++) {
+    const source = new Game(11, 'Warden', 'Aldric', 'Nightmare')
     source.enter(depth)
-    const native = source.f.mobs.find((m) => m.kind === populations[depth - 1][0])
+    const native = source.f.mobs.find((m) => m.kind === populations[source.biome - 1][0])
     Object.assign(native, { x: 14, z: 21 })
     source.f.mobs = [native]
     await loadScene('depth-' + depth, source)
@@ -444,7 +465,7 @@ try {
     await press('w')
     await shot('native-' + depth)
   }
-  const gallery = await browser.newPage({ viewport: { width: 1280, height: 1440 } })
+  const gallery = await browser.newPage({ viewport: { width: 1280, height: 2160 } })
   await gallery.setContent(
     '<style>body{margin:0;display:grid;grid-template-columns:1fr 1fr;background:#141117}img{width:640px;height:360px}</style>' +
       views.map((frame) => '<img src="data:image/jpeg;base64,' + frame.toString('base64') + '">').join('')
@@ -622,6 +643,21 @@ try {
   await page.reload({ waitUntil: 'networkidle' })
   await page.locator('[data-do=scores]').click({ timeout: 2500 })
   assert.equal(await page.locator('.record').count(), 1)
+  const home = new Game(23)
+  const stair = home.f.objects.find((o) => o.kind === 'up')
+  home.f.mobs = []
+  Object.assign(home.s, { x: stair.x, z: stair.z })
+  home.s.pack.push({ kind: 'crown' }, { kind: 'hound' })
+  await loadScene('home', home)
+  await press('e')
+  assert.equal((await state()).end, 'won')
+  await page.waitForSelector('#homecoming.salute', { timeout: 11500 })
+  await page.waitForTimeout(940)
+  await shot('victory')
+  await page.locator('#homecoming button').click()
+  await page.locator('#panel.end[open]').waitFor({ timeout: 3000 })
+  await page.locator('[data-do=scores]').click()
+  assert.equal(await page.locator('.record').count(), 2)
   const standalone = 'play/NetHack FPS II.html'
   if (existsSync(standalone)) {
     await page.goto(pathToFileURL('index.html').href, { waitUntil: 'commit' })

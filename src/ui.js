@@ -90,7 +90,7 @@ export function hud(game) {
   const s = game.s
   const slots = beltSlots(game)
   $('#hud').innerHTML = `
- <div class="location">${img('standard')}<div><h1>${gild(floors[s.depth - 1])}</h1><label>Depth ${pad(s.depth)} <i>◆</i> Turn ${s.turn}</label></div></div>
+ <div class="location">${img('standard')}<div><h1>${gild(floors[game.biome - 1])}</h1><label>Depth ${pad(s.depth)} <i>◆</i> Turn ${s.turn}</label></div></div>
   ${game.crowned ? `<div class="return-goal">${img('crown')}${s.depth === 1 ? 'Take the up ladder to escape' : 'Ascend to depth 1'}</div>` : ''}
   <canvas id="compass" width="720" height="104"></canvas>
  <button id="mini" class="frame" data-do="map" aria-label="Map"><canvas id="radar" width="196" height="196"></canvas></button>
@@ -244,7 +244,7 @@ const close = '<button type="button" class="close" data-do="close" aria-label="C
 const objective = (s) =>
   s.pack.some((o) => o.kind === 'crown')
     ? 'Carry the Hollow Crown back to the ladder on depth 1.'
-    : 'Defeat the Cinder King on depth 8 and bring the Hollow Crown back to the entrance.'
+    : 'Defeat the Cinder King on depth ' + s.crownDepth + ' and bring the Hollow Crown back to the entrance.'
 function companionPanel(game) {
   const pet = game.companion,
     active = !!game.s.pet
@@ -320,10 +320,12 @@ function newDescent(canResume) {
 export function updateMode() {
   const mode = difficulties[panel.querySelector('[name=difficulty]:checked').value]
   panel.querySelector('.mode-stats').textContent =
+    mode.crown +
+    ' floors · ' +
     mode.health +
     '% enemy HP · ' +
     (mode.extra ? '+' + mode.extra + ' foes per floor · ' : '') +
-    'Patrol every ' +
+    'Patrol / ' +
     mode.interval +
     ' turns'
 }
@@ -524,7 +526,7 @@ export function show(game, type, yaw, index = 0, muted = false, mouse, { onTitle
   } else if (type === 'map') {
     body =
       '<h2>' +
-      ink(floors[s.depth - 1], 2) +
+      ink(floors[game.biome - 1], 2) +
       '</h2><canvas id="fullmap" width="540" height="540"></canvas><p class="legend">&lt; Up　 &gt; Down　 <span style="color:#f65">■ Enemy</span>　 <span style="color:#fc8">▪ Loot</span>　 <span style="color:#9db">■ Friend</span>　 <span style="color:#dab3ff">■ Altar</span></p>'
   } else if (type === 'journal') {
     body =
@@ -634,14 +636,14 @@ export function show(game, type, yaw, index = 0, muted = false, mouse, { onTitle
             k === merchant.exclusive ? 'exclusive' : ''
           )
         )
-    body = `<label>${floors[s.depth - 1]} · ${s.gold} gold · Load ${game.load} / ${game.capacity}</label><div class="shop-title"><h2>${ink('Lantern trader', 2)}</h2><output class="quote"></output></div>
+    body = `<label>${floors[game.biome - 1]} · ${s.gold} gold · Load ${game.load} / ${game.capacity}</label><div class="shop-title"><h2>${ink('Lantern trader', 2)}</h2><output class="quote"></output></div>
     <div class="orders"><button data-do="wares" aria-pressed="${!sell}">Buy</button><button data-do="barter" aria-pressed="${sell}">Sell</button></div>
     <p class="receipt" role="status">${sell ? 'Choose one item to sell. Unequip gear first.' : 'Each trade costs one turn. ◆ marks a trader specialty.'}</p>
     <div class="wares">${offers.join('') || (sell ? '<p>No spare items to sell.</p>' : '<p>Sold out.</p>')}</div>`
   } else if (type === 'new') {
     body = newDescent(canResume)
   } else if (type === 'prologue') {
-    body = prologue(esc(s.name), canResume)
+    body = prologue(esc(s.name), canResume, s.crownDepth)
   } else if (type === 'hound') {
     body = `<div class="coronation">
       ${img('hound')}

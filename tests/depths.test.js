@@ -31,7 +31,7 @@ test('Hound locations vary by seed with at most one encounter on depth 3 or deep
       found++
       assert.equal(g.mob(pup.x, pup.z), undefined)
       assert.equal(g.f.objects.filter((o) => o.x === pup.x && o.z === pup.z).length, 1)
-      const clone = new Game(seed, 'Warden', 'Aldric', 'Nightmare')
+      const clone = new Game(seed, 'Warden', 'Aldric', d < 8 ? 'Nightmare' : 'Normal')
       clone.enter(d)
       assert.deepEqual(
         clone.f.objects.find((o) => o.kind === 'hound'),

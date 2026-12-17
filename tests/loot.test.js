@@ -20,10 +20,10 @@ function use(g, kind) {
 
 test('All depths have stable local loot, rotating stock and single purchases across saves', () => {
   const found = new Set()
-  for (let depth = 1; depth <= 8; depth++) {
+  for (let depth = 1; depth <= 12; depth++) {
     const stocks = new Set()
     for (let seed = 0; seed < 14; seed++) {
-      const game = new Game(seed)
+      const game = new Game(seed, 'Warden', 'Test', 'Nightmare')
       game.enter(depth)
       const trader = game.f.objects.find((o) => o.kind === 'merchant')
       const drops = game.f.objects.map((o) => o.inside).filter(Boolean)
@@ -39,7 +39,7 @@ test('All depths have stable local loot, rotating stock and single purchases acr
       assert(trader.stock.includes(trader.exclusive))
       assert(!drops.includes(trader.exclusive))
       assert.equal(trader.stock.slice(4, 7).filter((k) => drops.includes(k)).length, 2)
-      const copy = new Game(seed, 'Hexblade', 'Test', 'Nightmare')
+      const copy = new Game(seed, 'Hexblade', 'Test', depth < 8 ? 'Normal' : 'Nightmare')
       copy.enter(depth)
       assert.deepEqual(trader.stock, copy.f.objects.find((o) => o.kind === 'merchant').stock)
       game.f.mobs = []

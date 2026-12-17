@@ -11,6 +11,8 @@ A browser-based roguelike with first- and third-person views built with Three.js
 | ![The title screen with a goblin guarding the entrance](docs/screenshots/title.jpg) | ![Facing a rime moth in the blue light of the Frost Chapel](docs/screenshots/frost-chapel.jpg) |
 | **Third person · Lightning Bolt** | **Character and spellbook** |
 | ![A Warden casting lightning at a Hollow Guard](docs/screenshots/lightning.jpg) | ![The character sheet with equipped gear, backpack, spellbook and hotbar](docs/screenshots/character.jpg) |
+| **Learning Fireball** | **Clockwork Vault** |
+| ![A flame rises from the open Codex of embers](docs/screenshots/reading.jpg) | ![A brass sentinel guards the gear-lined hall on depth nine](docs/screenshots/clockwork.jpg) |
 
 ## Play locally
 
@@ -22,21 +24,23 @@ The title screen offers **Start playing** for a Warden run or **Choose character
 
 **Difficulty** is set in character creation. Start playing defaults to Normal. Continue keeps the saved difficulty. Saves from before the difficulty selector are labeled Classic. Their descent has fixed populations, and they get Normal-strength defenders on the return climb without extra patrols.
 
-| Difficulty | Extra monsters at generation | Enemy HP | Patrol check | Maximum arrivals per floor |
-| --- | --- | --- | --- | --- |
-| Normal | 0 | 100% | 45 turns | 2 |
-| Veteran | 2 | 130% | 30 turns | 3 |
-| Nightmare | 4 | 150% | 20 turns | 4 |
+| Difficulty | Crown depth | Extra monsters at generation | Enemy HP | Patrol check | Maximum arrivals per floor |
+| --- | --- | --- | --- | --- | --- |
+| Normal | 8 | 0 | 100% | 45 turns | 2 |
+| Veteran | 10 | 2 | 130% | 30 turns | 3 |
+| Nightmare | 12 | 4 | 150% | 20 turns | 4 |
 
 New enemies get 1 extra HP on depth 1, then 2 more per floor, with an additional point on entering the Black Forge and the Cinder Pits. The difficulty multiplier applies after these bonuses. Patrols and returning enemies follow the same curve. Already generated monsters keep their saved health.
 
-On the descent, each floor tracks the turns you spend there, including return visits. A patrol check can send one enemy from an unoccupied tile four to seven squares away, out of sight and connected by an open route. When there's no suitable spot, the check is skipped. The map and loot stay the same across difficulty levels for a given seed.
+On the descent, each floor tracks the turns you spend there, including return visits. A patrol check can send one enemy from an unoccupied tile four to seven squares away, out of sight and connected by an open route. When there's no suitable spot, the check is skipped. The first seven floors share the same layout and loot across difficulty levels for a given seed. Older runs that already generated the throne room keep it on depth 8. Other runs use the new route for their saved difficulty.
 
 **High scores** lists the ten best finished runs in this browser. Earn 100 points per floor reached, 125 per character level gained, 40 per kill, one per gold held and 5,000 for returning the crown. Fewer turns win a tie.
 
-**The descent.** Defeat the Cinder King on depth 8. Newly generated floors from depth 4 onward have a guard near the exit or throne. The automap remembers visited tiles and opened doors. The journal records your seed and recent events.
+**The descent.** Defeat the Cinder King on the final floor. The character selector and opening scroll show the Crown depth. Newly generated floors from depth 4 onward have a guard near the exit or throne. The automap remembers visited tiles and opened doors. The journal records your seed and recent events.
 
-**The escape.** Pick up the Hollow Crown and climb back to depth 1. Take the up ladder there to win. Each upward trip with the crown replaces the enemies on the destination floor. Depth 7 now fights like depth 9, and the challenge rises to the equivalent of depth 15 at the entrance. You face 9–12 defenders plus your difficulty bonus, with more frequent patrols and one extra patrol slot per floor. Enemies start at least four tiles from the landing. Rooms, opened doors, loot, shops, spent altars and your hound carry over. Repeating a climb refreshes the enemies at the same strength.
+**The escape.** Pick up the Hollow Crown and climb back to depth 1. Take the up ladder there to win. Each upward trip with the crown replaces the enemies on the destination floor. Each climb adds one effective depth, reaching 15, 19 or 23 at the entrance. The first returning floor has nine defenders plus your difficulty bonus. Another defender joins every two floors, with more frequent patrols and one extra patrol slot per floor. Enemies start at least four tiles from the landing. Rooms, opened doors, loot, shops, spent altars and your hound carry over. Repeating a climb refreshes the enemies at the same strength.
+
+**Homecoming.** The final ladder takes you to the town square, where the bells ring again. Your hero wears your armor, and any recruited hound comes home too. Press **Space**, **Enter**, **Escape** or the **Skip** button to jump to the results. The game records your score before the scene begins.
 
 | Action | Control |
 | --- | --- |
@@ -64,17 +68,17 @@ Press **H** to assign either mouse button to any quick slot and adjust sensitivi
 
 **Listening in the dark.** Stereo headphones help you locate creatures beside and behind you. Turn to follow the sound. Armor clanks, spiders skitter, bats beat their wings and the ash hound pads along with a faint collar chime. Walls and shut doors muffle movement and calls. When a group advances, the mix favors nearby threats and enemies approaching from behind. Movement sounds follow turns. The wind, torch crackle and distant sounds of each floor continue while you stand still.
 
-**Sound settings.** Choose **Sound** from the title screen or press **P** and choose **Sound** during a run. Adjust the master volume or use the eight individual sliders. Try lowering **Your steps** and **Ambience** to hear **Creature steps** more clearly. Each play button previews a category without spending a turn. **Mute all** keeps your mix, and **Reset** restores all sliders to 100%. Levels and mute are saved in this browser across runs.
+**Sound settings.** Choose **Sound** from the title screen or press **P** and choose **Sound** during a run. Adjust the master volume or use the nine individual sliders. **Music** controls the original score independently of **Ambience**. Each environment has its own instruments and melody, and tracks crossfade on the way between floors. Try lowering **Your steps** and **Ambience** to hear **Creature steps** more clearly. Each play button previews a category without spending a turn. **Mute all** keeps your mix, and **Reset** restores all sliders to 100%. Levels and mute are saved in this browser across runs.
 
 **Combat cues.** Watch for a raised sword, a crouch before a bite, or a flier banking into a dive. A landed swing catches briefly as sparks fly and the creature recoils. Fast enemies can strike twice in one turn. These animations cost no extra turns.
 
-**First encounter.** Step forward once, then strike the goblin until it falls. Strafe left once and press E to pick up and equip the glass saber. Open the character screen to compare weapons. Try ranged attacks before a fast enemy closes the gap.
+**First encounter.** Step forward once, then strike the goblin until it falls. The entrance has gold to your right. The Glass saber is still a possible loot drop and the Hexblade’s starting weapon. Try ranged attacks before a fast enemy closes the gap.
 
 **Travel.** Lanterns mark shafts with wooden or rope ladders. Stand on the opening or face it from the next tile and press **E**. The entire climb takes one turn.
 
 **Dodge.** Salt revenants, forge automatons, rime moths and ash oracles can mark your tile. A glow and a warning signal that the shot arrives on the next turn. Move to a different tile, kill the foe or freeze it to interrupt. A jump in place leaves you exposed. Looking around or changing hotbar assignments is free.
 
-**Learning spells.** Each newly generated floor has one codex in a room or a chest. Traders often stock a different one. Select **Read** in the backpack to learn the spell, gain two maximum mana and refill your mana. Spare copies can be sold. Drag a learned spell onto slots 2–5. The Polar lens reduces all spell costs by one.
+**Learning spells.** Each newly generated floor has one codex in a room or a chest. Traders often stock a different one. Select **Read** in the backpack to learn the spell, gain two maximum mana and refill your mana. Watch the pages turn and the spell’s glowing symbol lift from the book. Reading takes one turn. Spare copies can be sold. Drag a learned spell onto slots 2–5. The Polar lens reduces all spell costs by one.
 
 | Spell | Source | Base mana | Effect |
 | --- | --- | ---: | --- |
@@ -97,9 +101,13 @@ Press **H** to assign either mouse button to any quick slot and adjust sensitivi
 | 5 | Drowned Abbey, with shallow water and hanging vines | Lantern maw, vulnerable to lightning |
 | 6 | Cinder Pits, with fractured basalt and rising sparks | Brimstone scorpion, whose sting can poison you |
 | 7 | The Pale Court, with marble floors and gilded mirrors | Ivory masquer, who steals gold you can recover on defeat |
-| 8 | Throne of Ash, with obsidian spires and burning crowns | Ash oracle, whose attacks drain mana |
+| 8 on Veteran and Nightmare | Spore Gardens, with luminous mushroom clusters | Spore bloater, whose burst poisons its target |
+| 9 on Veteran and Nightmare | Clockwork Vault, with brass gears and engraved dials | Brass sentinel, an owl that fires a sun lance |
+| 10 on Nightmare | Amber Hive, with honeycomb walls and dripping wax | Amber hornet, a swift venomous flier |
+| 11 on Nightmare | Starless Sea, with constellations and blue crystal spires | Abyssal ray, whose void pulse drains mana |
+| 8 / 10 / 12 | Throne of Ash, with obsidian spires and burning crowns | Ash oracle, whose attacks drain mana |
 
-**Ash hound.** The dungeon seed determines whether and where you meet the hound. Each floor from 3 through 8 has a 25% chance until the first success. There is at most one encounter and some seeds have none. Bring bread or newt meat and press **E** to recruit it. For a test run, seed 16 puts the hound in the northwest of the Black Forge.
+**Ash hound.** The dungeon seed determines whether and where you meet the hound. Each floor from 3 through the throne room has a 25% chance until the first success. There is at most one encounter and some seeds have none. Bring bread or newt meat and press **E** to recruit it. For a test run, seed 16 puts the hound in the northwest of the Black Forge.
 
 The first time you feed the hound, a scroll explains its orders. Choose **Give orders** or open **I** to set the hound to **Defensive** (recent attackers) or **Aggressive** (nearby foes). Changing orders is free. It wanders up to two tiles away while idle. It watches nearby enemies even on Defensive and turns to face its target when fighting. In combat it helps with a bite worth 2–4 damage at most once every two turns. Monsters still pursue you. The hound has no health bar and needs no care. Packing or releasing it takes a turn. It weighs zero and cannot attack while carried.
 
@@ -109,7 +117,7 @@ The first time you feed the hound, a scroll explains its orders. Choose **Give o
 
 **Loot.** Face a chest and press **E** once. The latch releases, the lid opens and you collect the item in one turn. Open **I** to inspect a model, its weight and its effect. Weapon and body armor comparisons are relative to what you have equipped. A bonus on a ring adds melee damage. A bonus on a necklace restores that much extra mana every fourth turn. Picked-up weapons equip automatically. Purchases go in the pack. Use **Zap** for a one-use magical attack. Missing a target costs nothing.
 
-Each newly generated depth has four signature finds. Three appear in rooms or chests and one is reserved for that floor’s trader. Some earlier finds can return on the next two floors. Saved levels retain their original items and unsold stock.
+Each newly generated depth has four signature finds. Three appear in rooms or chests and one is reserved for that floor’s trader. The longer routes mix earlier equipment into new sets. Saved levels retain their original items and unsold stock.
 
 | Depth | Weapon | Armor | Ring | Magic |
 | --- | --- | --- | --- | --- |
@@ -120,7 +128,11 @@ Each newly generated depth has four signature finds. Three appear in rooms or ch
 | 5 | Tide fork | Pearl scales | Ebb ring | Storm coil |
 | 6 | Cinder cleaver | Basalt cuirass | Ring of embers | Phoenix heart |
 | 7 | Courtier’s foil | Masquerade | Watcher’s eye | Pale mirror |
-| 8 | Dusk sickle | Eclipse harness | King’s pyre | Void star |
+| Spore Gardens | Viper fang | Masquerade | Briar band | Pale mirror |
+| Clockwork Vault | Kiln breaker | Boiler plate | Iron oath | Storm coil |
+| Amber Hive | Courtier’s foil | Rime mantle | Ring of embers | Seal of winds |
+| Starless Sea | Tide fork | Pearl scales | Polar lens | Glacier spike |
+| Throne of Ash | Dusk sickle | Eclipse harness | King’s pyre | Void star |
 
 **Curses and blessings.** A cursed item can bind to its slot. A sanctuary scroll or altar removes the curse. Altars also improve your equipped weapon. The smoky vial has one effect per seed. Learn its identity by drinking one.
 
@@ -133,9 +145,9 @@ Each newly generated depth has four signature finds. Three appear in rooms or ch
 | `npm run build` | Static site in `dist/` with relative URLs |
 | `npm run preview` | Preview the static build |
 | `npm run standalone` | Single offline HTML file in `play/` |
-| `npm run smoke` | Rebuilds both versions and tests them in headless Edge. Saves screenshots including an eight-floor comparison in `test-output/depths.jpg`, plus rendered `sound-check.wav`, `creature-calls.wav`, stereo `approach.wav` and `dungeon-rooms.wav` previews under `test-output/`. |
+| `npm run smoke` | Rebuilds both versions and tests them in headless Edge. Saves screenshots including a twelve-floor comparison in `test-output/depths.jpg`, plus rendered `sound-check.wav`, `creature-calls.wav`, stereo `approach.wav` and `dungeon-rooms.wav` previews under `test-output/`. |
 
-The campaign simulation knows the map and uses the same action interface as the player. It tests 20 seeds per class. Its outcomes are useful for regression testing. Human play can differ considerably.
+The campaign simulation knows the map and uses the same action interface as the player. It tests 40 seeds per class. Its outcomes are useful for regression testing. Human play can differ considerably.
 
 - `src/game.js` contains the serializable rules, procedural floors, visibility and monster decisions.
 - `src/view.js` translates events into scene changes and animations. The render loop interpolates movement without advancing turns.

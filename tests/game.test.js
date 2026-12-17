@@ -61,7 +61,7 @@ test('Equipping a picked-up blade, curses, cleansing and dropping', () => {
   const g = new Game(42)
   g.s.x = 13
   g.s.z = 22
-  g.f.objects.find((v) => v.kind === 'saber').curse = true
+  g.f.objects.push({ kind: 'saber', x: 13, z: 21, curse: true })
   assert(g.act('interact').some((v) => v.type === 'pickup'))
   assert.equal(g.weapon, 'saber')
   g.act('use', g.s.pack[0])
@@ -191,7 +191,7 @@ test('A full descent, boss fight and return can be completed with normal turns',
     return s
   }
   const wins = {}
-  for (let seed = 1; seed <= 20; seed++)
+  for (let seed = 1; seed <= 40; seed++)
     for (const r of Object.keys(roles)) {
       const s = campaign(seed, r)
       assert(s.end, 'Simulation should finish on seed ' + seed + ' as ' + r)

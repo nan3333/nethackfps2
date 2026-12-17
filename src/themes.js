@@ -90,6 +90,50 @@ export const themes = [
     rows: 7,
     speed: 0.41,
   },
+  {
+    haze: [0.118, 0.305, 0.088],
+    ambient: [0.237, 0.316, 0.185],
+    lamp: [1.18, 2.34, 0.34],
+    fire: 0xadff30,
+    mote: 0xcaff58,
+    wall: 0x697745,
+    floor: 0x948055,
+    rows: 5,
+    speed: 0.23,
+  },
+  {
+    haze: [0.4, 0.247, 0.105],
+    ambient: [0.31, 0.228, 0.171],
+    lamp: [2.76, 1.51, 0.435],
+    fire: 0xffba3a,
+    mote: 0xffc576,
+    wall: 0x947052,
+    floor: 0x7e6556,
+    rows: 4,
+    speed: -0.32,
+  },
+  {
+    haze: [0.455, 0.151, 0.031],
+    ambient: [0.361, 0.211, 0.107],
+    lamp: [2.89, 1.11, 0.172],
+    fire: 0xff9016,
+    mote: 0xffcb31,
+    wall: 0xe38229,
+    floor: 0xa54314,
+    rows: 6,
+    speed: 0.13,
+  },
+  {
+    haze: [0.063, 0.131, 0.432],
+    ambient: [0.166, 0.191, 0.39],
+    lamp: [0.669, 1.127, 3.124],
+    fire: 0x668dff,
+    mote: 0x9be3ff,
+    wall: 0x48449c,
+    floor: 0x324178,
+    rows: 5,
+    speed: 0.689,
+  },
 ]
 const size = 128
 const { sin, cos, abs, min, max, floor } = Math
@@ -164,6 +208,25 @@ export function paintDepth(original, depth) {
             data[i + 2] = 55
             continue
           }
+        } else if (depth === 9) {
+          const gills = abs(sin(0.17 * x + wave * 2 + sin(y * 0.094)))
+          value *= 0.72 + 0.38 * gills
+          if (gills < 0.08 && r() < 0.24) value += 0.98
+        } else if (depth === 10) {
+          const dial = Math.hypot(x - 64, y - 64)
+          value = 0.82 + grain * 0.13 + 0.092 * sin(dial * 2)
+          if (ed === 6 || ed === 8 || abs(dial - 45) < 1 || abs(dial - 21) < 2) value = 1.74
+          if (dial > 30 && dial < 42 && abs(sin(Math.atan2(y - 64, x - 64) * 12)) < 0.23) value = 0.34
+        } else if (depth === 11) {
+          const row = floor(y / 32)
+          const dx = abs(((x + (row % 2) * 16) % 32) - 16),
+            dy = abs((y % 32) - 16)
+          const rim = max(dx, dy + 0.51 * dx)
+          value *= rim > 14 ? 1.28 : 0.57 + 0.021 * rim
+          if (rim > 16) value *= 0.68
+        } else if (depth === 12) {
+          value *= 0.77 + wave * 0.241 + 0.13 * sin(y * 0.63 + wave)
+          if (r() < 0.0035 || vein < 0.012) value += 1.37
         }
         for (let j = 0; j < 3; j++) data[i + j] = ((color >> (16 - j * 8)) & 255) * value
       }

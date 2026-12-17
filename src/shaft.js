@@ -2,7 +2,7 @@ import * as T from 'three'
 import { Batch } from './art.js'
 
 // Both ends of a passage use the upper floor's number.
-export const ropeAt = (depth, up) => [2, 4, 7].includes(depth - Number(up))
+export const ropeAt = (depth, up) => [2, 4, 7, 9, 11].includes(depth - Number(up))
 const brass = 0xdda351,
   ash = 0x985129,
   black = 0x342d2a,

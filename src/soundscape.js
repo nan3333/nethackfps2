@@ -37,7 +37,7 @@ export function movementCues(game, before, events, yaw) {
 
 export function hearing(game, view, m) {
   const { x, z } = game.s
-  return { x, z, yaw: view.yaw + view.orbit.angle, depth: game.s.depth, blocked: m && !game.sight(game.s, m) }
+  return { x, z, yaw: view.yaw + view.orbit.angle, depth: game.biome, blocked: m && !game.sight(game.s, m) }
 }
 
 export function playMovement(game, view, before, events) {

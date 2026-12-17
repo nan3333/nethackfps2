@@ -9,19 +9,28 @@ test('Difficulty adds enemies and health while keeping layout, loot and boss cou
     const standard = new Game(seed)
     for (const [name, mode] of Object.entries(difficulties)) {
       const game = new Game(seed, 'Reaver', 'Mer', name)
-      for (let depth = 1; depth <= 8; depth++) {
-        standard.enter(depth)
+      for (let depth = 1; depth <= mode.crown; depth++) {
+        if (depth < 8) standard.enter(depth)
         game.enter(depth)
         const f = game.f
-        assert.deepEqual(f.tiles, standard.f.tiles)
-        assert.deepEqual(f.objects, standard.f.objects)
-        assert.equal(f.mobs.length, standard.f.mobs.length + mode.extra)
-        assert.equal(f.mobs.filter((m) => m.kind === 'king').length, depth === 8 ? 1 : 0)
+        if (depth < 8) {
+          assert.deepEqual(f.tiles, standard.f.tiles)
+          assert.deepEqual(f.objects, standard.f.objects)
+          assert.equal(f.mobs.length, standard.f.mobs.length + mode.extra)
+        }
+        assert.equal(
+          f.objects.some((o) => o.kind === 'down'),
+          depth < mode.crown
+        )
+        assert.equal(f.mobs.filter((m) => m.kind === 'king').length, depth === mode.crown ? 1 : 0)
         assert.equal(new Set(f.mobs.map((m) => key(m.x, m.z))).size, f.mobs.length)
         for (const m of f.mobs) {
           assert.equal(
             m.max,
-            Math.round(((foes[m.kind][1] + [1, 3, 6, 8, 10, 13, 15, 17][depth - 1]) * mode.health) / 100)
+            Math.round(
+              ((foes[m.kind][1] + [1, 3, 6, 8, 10, 13, 15, 17, 19, 21, 23, 25][depth - 1]) * mode.health) /
+                100
+            )
           )
           assert(game.walk(m.x, m.z))
         }

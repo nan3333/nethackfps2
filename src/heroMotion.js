@@ -222,11 +222,29 @@ export function animateHero(rig, blade, t, m = {}) {
     0,
     0.45 * drink
   )
+  if (m.climb) {
+    for (const [i, arm] of [right, left].entries()) {
+      const side = i ? 1 : -1
+      arm.point(
+        lerp(arm.end.x, side * 0.27, m.climb),
+        lerp(arm.end.y, 0.56 + side * beat * 0.27, m.climb),
+        lerp(arm.end.z, 0.41, m.climb)
+      )
+    }
+  }
+  if (m.cinematic && !m.climb) {
+    right.point(-0.473 + 0.039 * breath, -0.087 + 0.084 * walk, 0.125 + 0.265 * counter * stride)
+  }
+  if (m.salute) {
+    left.point(lerp(x, 0.59, m.salute), lerp(y, 1.05, m.salute), lerp(z, 0.22, m.salute))
+    helm.rotation.x -= 0.18 * m.salute
+    helm.rotation.y += 0.21 * m.salute
+  }
   rig.showProp(held ? kind : undefined, eating, pulse(useTime, 0, 0.09, 0.9, 1))
   const charge = pulse(cast, 0, 0.08, 0.14, 0.325)
   rig.focusSpell(spells[kind] ?? 0x8dcaff, charge)
   if (orb) {
-    orb.visible = !held && !charge
+    orb.visible = !held && !charge && !m.cinematic
     orb.position.set(0, 0.273 + breath * 0.037, 0.02)
     orb.rotation.z = t * 1.9
   }

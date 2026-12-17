@@ -8,6 +8,10 @@ export const floors = [
   'Cinder Pits',
   'The Pale Court',
   'Throne of Ash',
+  'Spore Gardens',
+  'Clockwork Vault',
+  'Amber Hive',
+  'Starless Sea',
 ]
 export const roles = {
   Warden: { hp: 32, mp: 12, power: 2, magic: 0, kit: 'sword', armor: 'mail' },
@@ -67,6 +71,10 @@ export const foes = {
   scorpion: ['Brimstone scorpion', 13, 5, 13, 11],
   mask: ['Ivory masquer', 16, 6, 12, 12],
   oracle: ['Ash oracle', 17, 7, 12, 14],
+  puff: ['Spore bloater', 18, 5, 10, 13],
+  sentinel: ['Brass sentinel', 25, 8, 9, 16],
+  wasp: ['Amber hornet', 13, 5, 16, 15],
+  ray: ['Abyssal ray', 21, 7, 13, 18],
   king: ['The Cinder King', 80, 12, 12, 40],
 }
 // At range these residents mark the tile the hero is standing on.
@@ -74,6 +82,9 @@ export const volleys = {
   bones: ['Salt shard', 0xffedbe],
   furnace: ['Cinder blast', 0xff622b],
   moth: ['Rime dart', 0x80e6ff],
+  puff: ['Spore burst', 0x9fff46],
+  sentinel: ['Sun lance', 0xffcd66],
+  ray: ['Void pulse', 0x998eff],
   oracle: ['Ash bolt', 0xff79bc],
 }
 export const dirs = [
@@ -96,11 +107,14 @@ export function rng(seed) {
   return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
 }
 export const difficulties = {
-  Normal: { extra: 0, health: 100, interval: 45, limit: 2 },
-  Veteran: { extra: 2, health: 130, interval: 30, limit: 3 },
-  Nightmare: { extra: 4, health: 150, interval: 20, limit: 4 },
+  Normal: { crown: 8, extra: 0, health: 100, interval: 45, limit: 2 },
+  Veteran: { crown: 10, extra: 2, health: 130, interval: 30, limit: 3 },
+  Nightmare: { crown: 12, extra: 4, health: 150, interval: 20, limit: 4 },
 }
-// Depths 9–15 are the trip home. Keep the descent's gains, then add two per climb.
+// IDs 1–8 belong to the original environments. Insert extra chambers before the throne.
+function biomeAt(depth, crown) {
+  return depth === crown ? 8 : depth < 8 ? depth : depth + 1
+}
 export function monsterHealth(kind, depth, mode = difficulties.Normal) {
   // One extra point at the entrance, then another in the Forge and the Cinder Pits.
   const bonus = 1 + (depth - 1) * 2 + Number(depth >= 3) + Number(depth >= 6)
@@ -120,18 +134,24 @@ export const populations = [
   ['scorpion', 'knight', 'newt', 'goblin'],
   ['mask', 'wraith', 'knight', 'spider'],
   ['oracle', 'knight', 'wraith', 'goblin'],
+  ['puff', 'spider', 'newt', 'wraith'],
+  ['sentinel', 'knight', 'goblin', 'spider'],
+  ['wasp', 'spider', 'knight', 'goblin'],
+  ['ray', 'wraith', 'knight', 'newt'],
 ]
-const inhabitants = (d) => populations[d - 1]
+
 // Separate random stream so encounters don't move loot or change combat rolls.
-export function houndDepth(seed) {
+export function houndDepth(seed, crown = 8) {
   const roll = rng(Math.imul(seed ^ 0x7328afe1, 0x9e3779b1))
   // Discard the first two LCG values to decorrelate adjacent seeds.
   roll()
   roll()
-  for (let d = 3; d <= 8; d++) if (roll() < 0.25) return d
+  for (let d = 3; d <= crown; d++) if (roll() < 0.25) return d
   return null
 }
-function floor(seed, d, mode, recruited) {
+function floor(seed, d, mode, recruited, crown) {
+  const biome = biomeAt(d, crown),
+    pool = populations[biome - 1]
   const rand = rng(seed + d * 4159),
     pick = (a) => a[Math.floor(rand() * a.length)]
   const tiles = {},
@@ -179,15 +199,14 @@ function floor(seed, d, mode, recruited) {
   put(14, 24, 'up')
   if (d === 1) {
     spawn(14, 21, 'goblin')
-    put(13, 21, 'saber', { bonus: 1 })
     put(16, 23, 'gold', { value: 8 })
   } else put(13, 22, 'food')
   const exit = pick([0, 1, 2])
-  const { drops, stock, exclusive } = assortment(d, rng(Math.imul(seed ^ d, 0x9e3779b1)))
+  const { drops, stock, exclusive } = assortment(biome, rng(Math.imul(seed ^ d, 0x9e3779b1)))
   rooms.forEach(({ x, z, w, h }, i) => {
     if (i === 7) return
     if (i === exit) {
-      if (d === 8) {
+      if (d === crown) {
         spawn(x, z, 'king')
         put(x, z - 1, 'throne')
       } else put(x, z - 1, 'down')
@@ -196,12 +215,11 @@ function floor(seed, d, mode, recruited) {
     else if (i === 5) put(x, z, 'altar')
     else if (i === 6 && d === 1) put(x, z, 'gold', { value: 4 })
     else if (!at(mobs, x, z)) {
-      const pool = inhabitants(d)
       const randomKind = pick(pool)
       spawn(x, z, i === 4 || i === (d % 2 ? 0 : 2) ? pool[0] : randomKind)
     }
     if (i !== 3 && i !== 5 && rand() < 0.15 + d * 0.07) {
-      const secondary = pick(inhabitants(d))
+      const secondary = pick(pool)
       spawn(x + w, z + h, secondary)
     }
     const kind = pick(drops)
@@ -216,9 +234,9 @@ function floor(seed, d, mode, recruited) {
   })
   if (d >= 4) {
     const guard = rooms[exit]
-    spawn(guard.x - 1, guard.z, inhabitants(d)[0])
+    spawn(guard.x - 1, guard.z, pool[0])
   }
-  if (!recruited && d === houndDepth(seed)) {
+  if (!recruited && d === houndDepth(seed, crown)) {
     const roll = rng(Math.imul(seed ^ d, 0x85ebca6b))
     const candidates = []
     for (const room of rooms) {
@@ -241,7 +259,7 @@ function floor(seed, d, mode, recruited) {
     for (let i = 0; i < mode.extra; i++) {
       const room = pick(chambers)
       take(chambers, room)
-      spawn(room.x + 1, room.z, pick(inhabitants(d)))
+      spawn(room.x + 1, room.z, pick(pool))
     }
   }
   return { tiles, objects, mobs, rooms, seen }
@@ -252,6 +270,7 @@ export class Game {
     this.s = {
       seed,
       difficulty,
+      crownDepth: difficulties[difficulty]?.crown ?? 8,
       random: seed,
       role,
       name,
@@ -283,6 +302,9 @@ export class Game {
     }
     this.enter(1)
   }
+  get biome() {
+    return biomeAt(this.s.depth, this.s.crownDepth)
+  }
   get crowned() {
     return this.s.pack.some((o) => o.kind === 'crown')
   }
@@ -294,6 +316,13 @@ export class Game {
   }
   restore(state) {
     this.s = state
+    // Preserve an existing throne and return path on pre-expansion saves.
+    const entrance = state.levels[1]
+    if (entrance && !state.crownDepth)
+      entrance.objects = entrance.objects.filter(
+        (o) => !(o.kind === 'saber' && o.x === 13 && o.z === 21 && o.bonus === 1)
+      )
+    state.crownDepth ??= state.levels[8] || this.crowned ? 8 : (difficulties[state.difficulty]?.crown ?? 8)
     if (state.pet) {
       state.pet.kind = 'hound'
       state.pet.mode ??= 'defensive'
@@ -371,7 +400,7 @@ export class Game {
     if (this.f) for (const m of this.f.mobs) delete m.aim
     s.depth = depth
     if (!s.levels[depth]) {
-      s.levels[depth] = floor(s.seed, depth, difficulties[s.difficulty], !!this.companion)
+      s.levels[depth] = floor(s.seed, depth, difficulties[s.difficulty], !!this.companion, s.crownDepth)
     }
     const dest = ascend ? this.f.objects.find((o) => o.kind === 'down') : start
     s.x = dest.x
@@ -387,7 +416,7 @@ export class Game {
   repopulate() {
     const { s, f } = this
     const mode = difficulties[s.difficulty] ?? difficulties.Normal
-    f.threat = 2 * floors.length - s.depth
+    f.threat = 2 * s.crownDepth - s.depth
     f.wave = (f.wave || 0) + 1
     f.ticks = f.arrivals = 0
     const roll = rng(Math.imul(s.seed ^ (s.depth << 13) ^ f.wave, 0x85ebca6b))
@@ -403,11 +432,11 @@ export class Game {
         }
       if (free.length) chambers.push(free)
     }
-    const count = 9 + mode.extra + Math.floor((f.threat - 9) / 2)
+    const count = 9 + mode.extra + Math.floor((f.threat - s.crownDepth - 1) / 2)
     f.mobs = []
     // Spread the first pass across the floor before doubling up in rooms.
     let round = []
-    const locals = inhabitants(s.depth)
+    const locals = populations[this.biome - 1]
     const hunters = ['knight', 'wraith', 'oracle', 'mask']
     while (f.mobs.length < count) {
       if (!round.length) round = chambers.filter((room) => room.length)
@@ -704,6 +733,7 @@ export class Game {
       }
       s.learned ??= []
       s.learned.push(spell)
+      this.event('study', { kind: k })
       s.mana += 2
       s.mp = s.mana
       this.say('Learned ' + items[spell][0] + ' · Assign it in the spellbook')
@@ -735,8 +765,10 @@ export class Game {
     }
     if (k === 'up' || k === 'down') {
       if (k === 'up' && s.depth === 1) {
-        if (this.crowned) s.end = 'won'
-        else this.say('Find the Hollow Crown on depth 8 and return here.')
+        if (this.crowned) {
+          s.end = 'won'
+          this.event('travel', { ascending: true, origin: o, exit: o, final: true })
+        } else this.say('Find the Hollow Crown on depth ' + s.crownDepth + ' and return here.')
         return false
       }
       this.enter(s.depth + (k === 'down' ? 1 : -1), k === 'up')
@@ -745,7 +777,7 @@ export class Game {
         origin: o,
         exit: this.f.objects.find((v) => v.kind === (k === 'up' ? 'down' : 'up')),
       })
-      this.say(floors[s.depth - 1])
+      this.say(floors[this.biome - 1])
       return true
     }
     if (k === 'altar') {
@@ -896,7 +928,7 @@ export class Game {
     // Legacy saves have no difficulty and keep their original fixed population.
     if (!mode || (f.arrivals || 0) >= mode.limit + (f.threat ? 1 : 0)) return
     f.ticks = (f.ticks || 0) + 1
-    const interval = f.threat ? Math.ceil((mode.interval * 8) / f.threat) : mode.interval
+    const interval = f.threat ? Math.ceil((mode.interval * s.crownDepth) / f.threat) : mode.interval
     if (f.ticks % interval) return
     const queue = [s],
       visited = new Set([key(s.x, s.z)]),
@@ -924,7 +956,7 @@ export class Game {
     }
     if (!spots.length) return
     const { x, z } = spots[this.roll(spots.length)],
-      kinds = inhabitants(s.depth)
+      kinds = populations[this.biome - 1]
     const m = monster(x, z, kinds[this.roll(kinds.length)], this.threat, mode)
     m.alert = true
     f.mobs.push(m)
@@ -982,8 +1014,10 @@ export class Game {
         this.event('attack', { m, aim })
         if (distance(s, aim) === 0 && this.sight(m, s)) {
           const damage = 4 + Math.floor(this.threat / 2) - Math.floor(this.armor / 2)
-          this.enemyHit(m, Math.max(1, damage), volley[0])
+          const landed = this.enemyHit(m, Math.max(1, damage), volley[0])
           if (s.end) return
+          if (landed && m.kind === 'puff' && !this.wearing('ermine')) s.effects.poison = 4
+          if (landed && m.kind === 'ray' && !this.wearing('ermine')) s.mp = Math.max(0, s.mp - 3)
         } else this.say('Dodged the ' + volley[0].toLowerCase())
         continue
       }
@@ -1017,7 +1051,8 @@ export class Game {
           if (m.hp <= 0) break
           if (!landed) continue
           if (this.wearing('ermine')) continue
-          if ((m.kind === 'spider' || m.kind === 'scorpion') && !this.roll(4)) s.effects.poison = 4
+          if ((m.kind === 'spider' || m.kind === 'scorpion' || m.kind === 'wasp') && !this.roll(4))
+            s.effects.poison = 4
           if (m.kind === 'wraith' || m.kind === 'oracle') s.mp = Math.max(0, s.mp - 2)
           if (m.kind === 'mask' && s.gold > 0) {
             const stolen = Math.min(2, s.gold)

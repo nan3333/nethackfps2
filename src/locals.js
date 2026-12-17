@@ -371,7 +371,157 @@ function spirit(mat, k) {
   }
   return root
 }
+// The late chambers share a floating rig. Each side pivots from a different
+// socket for the bloater's tendrils, the owl's vanes, the hornet and the ray.
+function deepFlier(mat, k) {
+  const b = new Batch(),
+    head = new Batch()
+  const spore = k === 'puff',
+    owl = k === 'sentinel',
+    insect = k === 'wasp'
+  const light = spore ? venom : owl ? [1.8, 0.8, 0.1] : insect ? fire : [0.45, 0.67, 1.93]
+  const indigo = 0x353575,
+    amber = 0xf8880f
+  if (spore) {
+    b.ball(0, -0.16, 0, 0.83, 1.02, 0.78, 0x726942, 4, 0, 0, 0, 1)
+    head.rod([0, 0.03, 0], [0, 0.44, 0], 0.72, 0.22, 0xad374b, 4, 12)
+    head.ball(0, 0.412, 0, 0.535, 0.211, 0.51, 0xd05241)
+    head.rod([0, -0.042, 0], [0, 0.047, 0], 0.656, 0.718, light, 5, 12)
+    for (let i = 0; i < 13; i++) {
+      const a = i * 2.4,
+        r = 0.29 + (i % 3) * 0.151
+      head.ball(r * Math.sin(a), 0.65 - r * 0.81, r * Math.cos(a), 0.158, 0.121, 0.145, 0xffddab)
+    }
+    lens(head, 0, -0.22, 0.39, 0.32, light)
+  } else if (owl) {
+    b.ball(0, -0.21, 0, 0.89, 1.04, 0.82, rust, 2, 0, 0, 0, 1)
+    head.ball(0, 0.19, 0, 1.07, 0.872, 0.819, steel, 2, 0, 0, 0, 1)
+    head.rod([0, 0.183, 0.44], [0, -0.139, 0.611], 0.127, 0.012, gold, 2, 4)
+    ring(b, 0, -0.368, 0.397, 0.159, 0.039, gold)
+    b.box(0, -0.368, 0.416, 0.15, 0.15, 0.082, light, 5, 0, 0, 0.785)
+    for (const d of sides) {
+      ring(head, d * 0.214, 0.22, 0.374, 0.189, 0.045, gold)
+      lens(head, d * 0.214, 0.221, 0.397, 0.286, light)
+      head.rod([d * 0.046, 0.362, 0.47], [d * 0.623, 0.68, 0.235], 0.094, 0.002, gold)
+      for (let j = 0; j < 3; j++)
+        b.rod(
+          [d * (0.133 + j * 0.069), -0.56, 0.19],
+          [d * (0.123 + j * 0.078), -0.842, 0.357],
+          0.054,
+          0.006,
+          gold
+        )
+    }
+  } else if (insect) {
+    b.ball(0, -0.04, 0, 0.57, 0.644, 0.85, 0x5d321c, 4)
+    for (let i = 0; i < 6; i++) {
+      const r = 0.338 - Math.abs(2 - i) * 0.049
+      b.rod(
+        [0, -0.08 - i * 0.102, -0.27 - i * 0.103],
+        [0, -0.2 - i * 0.102, -0.388 - i * 0.103],
+        r,
+        r - 0.026,
+        i % 2 ? dark : amber,
+        2,
+        9
+      )
+    }
+    b.rod([0, -0.62, -0.843], [0, -1.02, -0.89], 0.107, 0.002, bone)
+    head.ball(0, 0.024, 0.422, 0.7, 0.616, 0.553, amber)
+    for (const d of sides) {
+      lens(head, d * 0.16, 0.056, 0.622, 0.263, light)
+      head.rod([d * 0.14, 0.206, 0.42], [d * 0.311, 0.567, 0.48], 0.033, 0.018, dark)
+      head.rod([d * 0.197, -0.133, 0.599], [d * 0.079, -0.431, 0.791], 0.095, 0.004, bone)
+      for (let i = 0; i < 3; i++) {
+        const p = [d * (0.37 + i * 0.083), -0.253, 0.422 - i * 0.282]
+        b.rod([0, 0, 0], p, 0.053, 0.039, amber)
+        b.rod(p, [p[0] * 0.89, -0.61, p[2] + 0.085], 0.042, 0.004, dark)
+      }
+    }
+  } else {
+    b.ball(0, 0, 0, 1.07, 0.47, 1.763, indigo, 4, 0, 0, 0, 1)
+    for (let i = 0; i < 8; i++)
+      b.rod(
+        [0, -i * 0.085, -0.62 - i * 0.147],
+        [0, -(i + 1) * 0.085, -0.62 - (i + 1) * 0.147],
+        0.099 - i * 0.011,
+        0.087 - i * 0.011,
+        i % 2 ? light : indigo
+      )
+    head.ball(0, -0.018, 0.58, 0.959, 0.48, 0.646, indigo, 4, 0, 0, 0, 1)
+    for (const d of sides) {
+      for (let j = 0; j < 3; j++)
+        lens(head, d * (0.118 + j * 0.114), 0.016, 0.887 - j * j * 0.027, 0.12, light)
+      head.rod([d * 0.34, 0, 0.62], [d * 0.57, 0.233, 1.17], 0.1, 0.006, 0x779edf)
+    }
+  }
+  const root = b.mesh(mat)
+  joint(root, head, 'head', 0, 0, insect || (!spore && !owl) ? 0.42 : 0)
+  for (const d of sides) {
+    const wing = new Batch()
+    if (spore) {
+      for (let i = 0; i < 4; i++) {
+        const x = d * (0.102 + i * 0.116)
+        const tip = [x * 1.19, -0.971 + 0.114 * Math.sin(i * 5), 0.15]
+        wing.rod([x, -0.057, 0], [x * 1.48, -0.623, 0], 0.068, 0.033, 0xd9bc81)
+        wing.rod([x * 1.48, -0.623, 0], tip, 0.032, 0.011, 0xffcb55)
+        wing.ball(...tip, 0.109, 0.149, 0.109, light, 5)
+      }
+    } else if (owl) {
+      for (let i = 0; i < 6; i++) {
+        const x = d * (0.48 + i * 0.126)
+        wing.rod([d * 0.382, 0.071, 0], [x, 0.26 + i * 0.041, 0], 0.102, 0.066, gold)
+        wing.rod(
+          [x, 0.26 + i * 0.041, 0],
+          [x + d * 0.163, -0.756 + i * 0.161, 0],
+          0.122,
+          0.006,
+          i % 2 ? steel : gold,
+          2,
+          4
+        )
+      }
+    } else {
+      const base = [d * 0.14, 0, 0]
+      const edge = insect
+        ? [
+            [0.23, 0.13],
+            [0.59, 0.44],
+            [1.08, 0.55],
+            [1.29, 0.379],
+            [0.94, 0.11],
+            [0.59, 0.032],
+            [1.11, -0.102],
+            [0.77, -0.279],
+            [0.28, -0.11],
+          ]
+        : [
+            [0.22, 0.109],
+            [0.63, 0.19],
+            [1.34, 0.38],
+            [1.16, 0.09],
+            [0.881, -0.141],
+            [0.51, -0.37],
+            [0.12, -0.08],
+          ]
+      for (let i = 1; i < edge.length; i++) {
+        const point = (j) => [d * edge[j][0], edge[j][1], insect ? -0.16 : edge[j][1] * 1.57]
+        const a = point(i - 1),
+          c = point(i)
+        wing.quad(base, a, c, base, insect ? 0xffce72 : i % 2 ? indigo : 0x5855b1, 4)
+        wing.rod(a, c, 0.026, 0.014, insect ? rust : light)
+        wing.rod(base, a, 0.022, 0.014, insect ? rust : 0x6d98ff)
+      }
+    }
+    joint(root, wing, 'wing' + d, d * (owl ? 0.388 : 0.186), 0, 0)
+  }
+  return root
+}
 export const localModels = {
+  puff: deepFlier,
+  sentinel: deepFlier,
+  wasp: deepFlier,
+  ray: deepFlier,
   bat: flier,
   moth: flier,
   angler,

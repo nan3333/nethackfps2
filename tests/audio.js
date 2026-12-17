@@ -4,7 +4,10 @@ import assert from 'node:assert/strict'
 // Exercise the real Web Audio graph without using speakers or a microphone.
 export async function checkSounds(browser) {
   const page = await browser.newPage()
-  const src = await readFile('src/audio.js', 'utf8')
+  const src = (await readFile('src/audio.js', 'utf8')).replace(
+    './music.js',
+    'data:text/javascript;base64,' + (await readFile('src/music.js')).toString('base64')
+  )
   const rate = 24000
   const sounds = [
     { type: 'paper', opening: true, kind: 'unroll' },
@@ -41,6 +44,10 @@ export async function checkSounds(browser) {
     'scorpion',
     'mask',
     'oracle',
+    'puff',
+    'wasp',
+    'ray',
+    'sentinel',
   ].map((kind) => ({
     type: 'attack',
     kind,
@@ -109,7 +116,7 @@ async function checkSpace(page, src, rate, save) {
     async ({ src, rate, kinds }) => {
       const random = Math.random
       const listener = { x: 10, z: 10, yaw: 0, depth: 1 }
-      const render = async (event, yaw = 0, seconds = 0.6, depth = 1, mix = {}) => {
+      const render = async (event, yaw = 0, seconds = 0.6, depth = 1, mix = {}, methodsOnly=false) => {
         let audio,
           seed = 315
         Math.random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
@@ -120,13 +127,21 @@ async function checkSpace(page, src, rate, save) {
           }
         }
         const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))
-        const { enable, sound, listen, setVolumes } = await import(url)
+        const { enable, sound, listen, setVolumes, music } = await import(url)
         setVolumes(mix)
         enable(false)
+        // Exercise the AudioListener interface used by Firefox. A throw here
+        // used to stop the animation loop on the very first frame with audio.
+        if(methodsOnly){
+          for(const key of ['positionX','positionZ','forwardX','forwardZ'])
+            Object.defineProperty(audio.listener,key,{value:undefined})
+        }
         const ears = { ...listener, yaw }
         ears.depth = depth
         listen(ears, true)
-        for (const cue of event) sound(cue, ears)
+        for (const cue of event)
+          if (cue.type === 'score') music(cue.depth)
+          else sound(cue, ears)
         const buffer = await audio.startRendering()
         URL.revokeObjectURL(url)
         Math.random = random
@@ -147,8 +162,10 @@ async function checkSpace(page, src, rate, save) {
       const right = move('knight', 1, 0)
       levels.right = measure(await render([right]))
       levels.turn = measure(await render([right], Math.PI))
+      levels.firefox = measure(await render([right], Math.PI,.6,1,{},true))
       levels.wall = measure(await render([{ ...right, blocked: true }]))
       const clips = {
+        music: { type: 'score', depth: 1 },
         movement: right,
         calls: { type: 'attack', m: { ...right.m, kind: 'goblin' } },
         steps: { type: 'step' },
@@ -167,6 +184,10 @@ async function checkSpace(page, src, rate, save) {
         const silent = await sample([clip], { ...solo, [category]: 0 })
         if (audible < 0.001 || silent > 0.000001) throw Error('Volume routing failed for ' + category)
       }
+      for (let depth = 0; depth <= 13; depth++) {
+        if ((await sample([{ type: 'score', depth }], { ambience: 0 })) < 0.001)
+          throw Error('Missing music ' + depth)
+      }
       const all = Object.values(clips)
       if ((await sample(all, { master: 0 })) > 0.000001) throw Error('Master leaked audio')
       const ratio = (await sample(all, { master: 50 })) / (await sample(all, {}))
@@ -179,7 +200,7 @@ async function checkSpace(page, src, rate, save) {
       levels.far = measure(await render([move('knight', 6, 0)]))
       levels.flame = measure(await render([{ type: 'crackle', m: { x: 9, z: 10 } }]))
       for (const kind of kinds) levels[kind] = measure(await render([move(kind, 0, 1)]))
-      for (let depth = 1; depth <= 8; depth++)
+      for (let depth = 1; depth <= 12; depth++)
         levels['floor' + depth] = measure(await render([{ type: 'ambience', depth }]))
       const cues = []
       for (const [i, kind] of ['spider', 'knight', 'bat', 'furnace', 'wraith'].entries()) {
@@ -199,7 +220,7 @@ async function checkSpace(page, src, rate, save) {
         return btoa(pcm)
       }
       const rooms = []
-      for (let depth = 1; depth <= 8; depth++) {
+      for (let depth = 1; depth <= 12; depth++) {
         const events = [{ type: 'ambience', depth }]
         if (depth === 1 || depth === 6) events.push({ type: 'crackle', m: { x: 9, z: 9 } })
         const room = await render(events, 0, 3, depth)
@@ -221,6 +242,7 @@ async function checkSpace(page, src, rate, save) {
   assert.ok(result.difference > 0.002, 'front and back should sound distinct')
   assert.ok(levels.right[1] > 1.1 * levels.right[0])
   assert.ok(levels.turn[0] > 1.1 * levels.turn[1])
+  assert.ok(levels.firefox[0] > 1.1 * levels.firefox[1])
   assert.ok(levels.wall[1] < levels.right[1] * 0.7)
   assert.ok(levels.far[1] < levels.right[1] * 0.7)
   for (const [key, channels] of Object.entries(levels))

@@ -1,11 +1,12 @@
+import { gild } from './lettering.js'
 import { stageCombat } from './combatTiming.js'
 import { roll } from './scroll.js'
 import './style.css'
 import { ironwork } from './ironwork.js'
-import { Game, items } from './game.js'
+import { Game, items, floors } from './game.js'
 import { View, stepMs } from './view.js'
 import { bindHint, confirmTrade, cycleClass, updateMode, hud, notify, panel, show, updateAim } from './ui.js'
-import { enable, sound, volumes, setVolumes, previewVolume } from './audio.js'
+import { enable, sound, music, volumes, setVolumes, previewVolume } from './audio.js'
 import { hearing, playMovement, positions, soundscape } from './soundscape.js'
 import { rank } from './scores.js'
 import { ropeAt } from './shaft.js'
@@ -75,7 +76,7 @@ function refresh(events = []) {
   dirty = true
 }
 function menu(t = '', i = 0) {
-  if (view.trip || view.opening) return
+  if (view.busy) return
   if (!t && screen === 'sound' && !onTitle) t = 'menu'
   if (t !== 'prologue') pendingGame = null
   if (t === 'welcome') {
@@ -191,13 +192,7 @@ function action(type, arg) {
     screen === 'character' &&
     type === 'use' &&
     ['hand', 'body', 'neck', 'ring'].includes(items[arg?.kind]?.[1])
-  if (
-    view.trip ||
-    view.opening ||
-    onTitle ||
-    (screen && !dressing && !(screen === 'shop' && type === 'trade'))
-  )
-    return
+  if (view.busy || onTitle || (screen && !dressing && !(screen === 'shop' && type === 'trade'))) return
   if (performance.now() < ready && !screen) {
     if (type === 'jump' || ready - performance.now() < 155) buffered = [type, arg]
     return
@@ -240,13 +235,33 @@ function action(type, arg) {
   if (travel) {
     keys.clear()
     view.climb(game, travel)
+    if (travel.final) {
+      releaseMouse()
+      ending.classList.remove('salute')
+      document.body.append(ending)
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) skipEnding()
+    }
+    if (!travel.final) {
+      const marker = document.createElement('div')
+      marker.className = 'arrival'
+      marker.innerHTML =
+        '<span>Depth ' +
+        game.s.depth +
+        ' / ' +
+        game.s.crownDepth +
+        (game.crowned ? ' · The ascent' : '') +
+        '</span>' +
+        gild(floors[game.biome - 1], 2)
+      document.body.append(marker)
+      marker.addEventListener('animationend', () => marker.remove(), { once: true })
+    }
     document.body.classList.add('climbing')
     travel.rope = ropeAt(game.s.depth, !travel.ascending)
   }
   for (const e of events) {
     if (!muted) sound(e, e.m ? hearing(game, view, e.m) : undefined)
     if (e.m) nextCall = performance.now() + 4100
-    if (e.type === 'text') notify(e.msg)
+    if (e.type === 'text' && (!travel || e.msg !== floors[game.biome - 1])) notify(e.msg)
     if (e.type === 'hurt')
       document
         .querySelector('#blood')
@@ -254,6 +269,10 @@ function action(type, arg) {
   }
   if (before && !travel && !game.s.end) playMovement(game, view, before, events)
   if (!travel) refresh(events)
+  if (view.study) {
+    keys.clear()
+    document.body.classList.add('reading')
+  }
   save()
   if (game.s.end) {
     canResume = false
@@ -263,7 +282,7 @@ function action(type, arg) {
     } catch {
       notify('Score saved for this session only')
     }
-    menu('end')
+    if (!travel?.final) menu('end')
   } else if (events.some((e) => e.type === 'crowned')) menu('crown')
   else if (events.some((e) => e.type === 'recruited')) menu('hound')
   else if (dressing) {
@@ -352,13 +371,13 @@ function hot(i) {
   action('quick', i)
 }
 function look(x, z = 0) {
-  if (view.trip || view.opening) return
+  if (view.busy) return
   view.yaw += x
   view.pitch = Math.max(-1.24, Math.min(1.12, view.pitch - z))
   dirty = true
 }
 function activate(cmd) {
-  if (view.trip || view.opening) return
+  if (view.busy) return
   if (cmd === 'view') return toggleView()
   if (cmd === 'play') {
     if (canResume) return startPlaying()
@@ -503,8 +522,9 @@ addEventListener('keydown', (ev) => {
     ev.preventDefault()
   if (ev.repeat) return
   enable(muted)
+  if (view.trip?.final && ['Escape', ' ', 'Enter'].includes(k)) return skipEnding()
   if (k === 'Escape' && mouseMode !== 'free') return releaseMouse()
-  if (view.trip || view.opening) return
+  if (view.busy) return
   if (screen === 'prologue' || (k === 'Tab' && screen)) return
   if (screen === 'new' && (k === 'ArrowLeft' || k === 'ArrowRight')) {
     ev.preventDefault()
@@ -577,17 +597,7 @@ let wheelDelta = 0,
 addEventListener(
   'wheel',
   (ev) => {
-    if (
-      screen ||
-      panel.open ||
-      onTitle ||
-      view.trip ||
-      view.opening ||
-      ev.ctrlKey ||
-      ev.metaKey ||
-      !ev.deltaY
-    )
-      return
+    if (screen || panel.open || onTitle || view.busy || ev.ctrlKey || ev.metaKey || !ev.deltaY) return
     ev.preventDefault()
     if (ev.timeStamp - wheelTime > 180 || wheelDelta * ev.deltaY < 0) wheelDelta = 0
     wheelTime = ev.timeStamp
@@ -600,7 +610,7 @@ addEventListener(
 )
 let drag = null
 canvas.addEventListener('pointerdown', (ev) => {
-  if (screen || panel.open || view.trip || view.opening || performance.now() < mouseReady) return
+  if (screen || panel.open || view.busy || performance.now() < mouseReady) return
   enable(muted)
   if (ev.pointerType === 'touch') {
     drag = [ev.clientX, ev.clientY]
@@ -618,7 +628,7 @@ canvas.addEventListener('pointerdown', (ev) => {
 addEventListener('mouseup', (ev) => {
   if (ev.button !== 2 || !view.orbit.press) return
   const tap = view.orbit.release(ev.timeStamp)
-  if (tap && !screen && !panel.open && !view.trip && !view.opening) hot(mouse.right)
+  if (tap && !screen && !panel.open && !view.busy) hot(mouse.right)
 })
 // Some embedded browsers decline pointer lock. Still allow hands-free look
 // inside the window, keeping the cursor visible so its edges are apparent.
@@ -651,6 +661,13 @@ function nearbyCall(time) {
   const m = candidates[Math.floor(Math.random() * candidates.length)]
   sound({ type: 'idle', m }, hearing(game, view, m))
 }
+const ending = document.createElement('div')
+ending.id = 'homecoming'
+ending.innerHTML = '<div>' + gild('The bells ring again', 2) + '</div><button>Skip</button>'
+function skipEnding() {
+  if (view.trip?.final) view.trip.skip = true
+}
+ending.querySelector('button').onclick = skipEnding
 function draw(time) {
   const dt = Math.min(0.1, (time - last) / 1000)
   last = time
@@ -658,7 +675,7 @@ function draw(time) {
     view.opening = null
     action('interact', true)
   }
-  if (!screen && !view.trip && !view.opening) {
+  if (!screen && !view.busy) {
     nearbyCall(time)
     const x = +keys.has('ArrowRight') - keys.has('ArrowLeft'),
       z = +keys.has('ArrowDown') - keys.has('ArrowUp')
@@ -672,13 +689,19 @@ function draw(time) {
       dirty = false
     }
   }
-  if (view.trip || view.opening || screen) view.orbit.reset()
+  if (view.busy || screen) view.orbit.reset()
   else view.orbit.update(time, dt)
-  ambience(game, view, time, !screen && !view.trip && !muted && !document.hidden)
+  ambience(game, view, time, !screen && !view.busy && !muted && !document.hidden)
   document.body.classList.toggle('orbiting', view.orbit.blend > 0)
-  const traveling = !!view.trip
+  const score = onTitle ? 0 : view.town ? 13 : view.trip?.final ? null : game.biome
+  music(document.hidden ? null : score, !!screen && screen !== 'welcome')
+  const traveling = !!view.trip,
+    reading = !!view.study
   view.render(onTitle ? backdrop : game, time / 1000, dt, onTitle)
+  if (reading && !view.study) document.body.classList.remove('reading')
+  if (view.trip?.final && view.town) ending.classList.toggle('salute', time / 1000 - view.town.start > 5.4)
   if (traveling && !view.trip) {
+    ending.remove()
     document.body.classList.remove('climbing')
     hud(game)
     dirty = true

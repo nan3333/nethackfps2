@@ -1,3 +1,8 @@
+import { createScore } from './music.js'
+let score
+export function music(depth, quiet) {
+  score?.play(muted || !levels.music || !levels.master ? null : depth, quiet)
+}
 let ctx,
   out,
   master,
@@ -11,6 +16,7 @@ let ctx,
   step = 0
 export const volumeLabels = {
   master: 'Master',
+  music: 'Music',
   ambience: 'Ambience',
   calls: 'Creature calls',
   movement: 'Creature steps',
@@ -40,12 +46,13 @@ export function setVolumes(values = {}) {
 setVolumes()
 
 const categories = {
-  ambience: ['ambience', 'crackle'],
+  music: [],
+  ambience: ['ambience', 'crackle', 'peal'],
   calls: ['idle', 'greet', 'attack', 'slain'],
   movement: ['move'],
   steps: ['step', 'jump', 'travel'],
   combat: ['swing', 'hit', 'hurt', 'aim'],
-  spells: ['cast'],
+  spells: ['cast', 'study'],
   items: ['equip', 'pickup', 'open', 'use'],
   menus: ['paper', 'start', 'crowned', 'level'],
 }
@@ -141,6 +148,7 @@ export function enable(silent = false) {
     const data = noise.getChannelData(0)
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
     environment()
+    score = createScore(ctx, buses.music)
   }
   if (ctx.state === 'suspended') ctx.resume().catch(() => {})
   if (changed) master.gain.setTargetAtTime(volumeGain('master'), ctx.currentTime, 0.009)
@@ -150,20 +158,30 @@ export function enable(silent = false) {
 function orient({ x, z, yaw }) {
   const ear = ctx.listener
   if (!lastListener || x !== lastListener.x || z !== lastListener.z) {
-    const instant = !lastListener || Math.hypot(lastListener.x - x, lastListener.z - z) > 2
-    for (const [param, value] of [
-      [ear.positionX, x],
-      [ear.positionZ, z],
-    ]) {
-      if (instant) {
-        param.cancelScheduledValues(ctx.currentTime)
-        param.setValueAtTime(value, ctx.currentTime)
-      } else param.setTargetAtTime(value, ctx.currentTime, 0.044)
+    // Firefox exposes positions on AudioListener through methods, while
+    // other engines also support scheduled changes on individual axes.
+    if (!ear.positionX || !ear.positionZ) ear.setPosition(x, 0, z)
+    else {
+      const instant = !lastListener || Math.hypot(lastListener.x - x, lastListener.z - z) > 2
+      for (const [param, value] of [
+        [ear.positionX, x],
+        [ear.positionZ, z],
+      ]) {
+        if (instant) {
+          param.cancelScheduledValues(ctx.currentTime)
+          param.setValueAtTime(value, ctx.currentTime)
+        } else param.setTargetAtTime(value, ctx.currentTime, 0.044)
+      }
     }
   }
   if (yaw !== lastListener?.yaw) {
-    ear.forwardX.value = Math.sin(yaw)
-    ear.forwardZ.value = -Math.cos(yaw)
+    const dx = Math.sin(yaw),
+      dz = -Math.cos(yaw)
+    if (!ear.forwardX || !ear.forwardZ) ear.setOrientation(dx, 0, dz, 0, 1, 0)
+    else {
+      ear.forwardX.value = dx
+      ear.forwardZ.value = dz
+    }
   }
   lastListener = { x, z, yaw }
 }
@@ -184,6 +202,10 @@ export function listen(listener, active) {
     [468, 32.7],
     [205, 51.91],
     [145, 36.7],
+    [232, 58.27],
+    [408, 61.74],
+    [339, 41.2],
+    [162, 46.25],
   ][depth]
   breeze.setTargetAtTime(wind, ctx.currentTime, 0.76)
   roomTone.forEach((f, i) => f.setTargetAtTime([root, root + 0.29, root * 1.498][i], ctx.currentTime, 0.81))
@@ -206,16 +228,19 @@ function sourceAt(e, listener, height = 0) {
   filter.Q.value = 0.45
   p.panningModel = 'HRTF'
   p.rolloffFactor = 0 // apply distance once, below, in tiles
-  p.positionY.value = height
-  for (const [param, axis] of [
-    [p.positionX, 'x'],
-    [p.positionZ, 'z'],
-  ]) {
-    if (from) {
-      const at = ctx.currentTime + (e.delay ?? 0)
-      param.setValueAtTime(from[axis], at)
-      param.linearRampToValueAtTime(m[axis], at + 0.205)
-    } else param.value = m[axis]
+  if (!p.positionX || !p.positionY || !p.positionZ) p.setPosition(m.x, height, m.z)
+  else {
+    p.positionY.value = height
+    for (const [param, axis] of [
+      [p.positionX, 'x'],
+      [p.positionZ, 'z'],
+    ]) {
+      if (from) {
+        const at = ctx.currentTime + (e.delay ?? 0)
+        param.setValueAtTime(from[axis], at)
+        param.linearRampToValueAtTime(m[axis], at + 0.205)
+      } else param.value = m[axis]
+    }
   }
   source.gain.value = ((blocked ? 0.46 : 1) * (1 + rear * 0.12)) / (1 + 0.29 * (range - 1))
   source.connect(filter)
@@ -406,6 +431,7 @@ function climb(e) {
   tone(114, 37, 0.26, 0.28, 2.18)
 }
 export function previewVolume(key, listener) {
+  if (key === 'music') return score?.preview(listener.depth ?? 0)
   const nearby = { x: listener.x + Math.sin(listener.yaw), z: listener.z - Math.cos(listener.yaw) }
   const clips = {
     ambience: { type: 'ambience', depth: 1 },
@@ -435,6 +461,19 @@ export function sound(e, listener) {
     return
   }
   switch (e.type) {
+    case 'peal':
+      ring(e.pitch, 0.124, 0, e.pan, 2.95)
+      ring(e.pitch * 0.5, 0.082, 0.04, e.pan, 2.45)
+      break
+    case 'study': {
+      const root = { book: 392, emberBook: 220, lifeBook: 330, riftBook: 277 }[k]
+      air(340, 3450, 0.41, 1.13, 0.48, 0.83, [-0.5, 0.5], 2)
+      for (const [i, ratio] of [1, 1.5, 2, 3, 4].entries())
+        ring(root * ratio, 0.058, 0.59 + i * 0.175, 0.42 - i * 0.2, 0.95)
+      tone(root * 1.5, root, 0.175, 0.62, 1.35, 0.095)
+      thump(720, 82, 0.54, 0.49, 1.44)
+      break
+    }
     case 'paper':
       return parchment(e.opening)
     case 'aim':
@@ -644,6 +683,24 @@ function creatureSound(kind, event, pan, gain, delay) {
       pan
     )
   switch (kind) {
+    case 'puff':
+      for (let i = 0; i < 4; i++) chirp(220 + i * 53, dying ? 74 : 790, 0.134, 0.145, i * 0.108)
+      hiss(1400, 210, 0.31, 0.49)
+      break
+    case 'sentinel':
+      for (const i of [0, 1]) {
+        ring(493 * rate, 0.092 * amp, d + i * 0.241, pan, 0.38)
+        chirp(290, dying ? 70 : 248, 0.151, 0.226, i * 0.241, 477)
+      }
+      break
+    case 'wasp':
+      for (const f of [172, 182, 344, 516]) chirp(f, f * (dying ? 0.31 : 1.16), 0.072, 0.54, 0, f * 1.71)
+      hiss(3180, 1660, 0.226, 0.219, 0.121)
+      break
+    case 'ray':
+      for (const f of [91, 137, 184]) chirp(f, f * 0.5, 0.104, 0.96, 0, f * (dying ? 1.16 : 2.18))
+      hiss(438, 1207, 0.17, 0.69)
+      break
     case 'bat':
       for (let i = 0; i < 3; i++) {
         hiss(1430, 257, 0.36, 0.164, i * 0.095)
@@ -756,7 +813,18 @@ function creatureSound(kind, event, pan, gain, delay) {
 // player's heel and the next step. Wings and drifting cloth use longer swells.
 function footfalls(e, listener) {
   const k = e.m.kind
-  const flying = ['bat', 'moth', 'wraith', 'mask', 'oracle', 'angler'].includes(k)
+  const flying = [
+    'bat',
+    'moth',
+    'wraith',
+    'mask',
+    'oracle',
+    'angler',
+    'puff',
+    'sentinel',
+    'wasp',
+    'ray',
+  ].includes(k)
   const bus = sourceAt(e, listener, flying ? 0 : -0.5)
   const offset = e.delay ?? 0,
     weight = e.volume ?? 1,
@@ -768,6 +836,25 @@ function footfalls(e, listener) {
   const note = (freq, to, vol, t, len, rise = 0.004) =>
     tone(freq * pitch, to * pitch, vol * weight, len, offset + t, rise, bus)
   switch (k) {
+    case 'puff':
+      swish(514, 1842, 0.278, 0.05, 0.29, 0.066)
+      note(371, 181, 0.092, 0.041, 0.16)
+      break
+    case 'sentinel':
+      for (const t of [0.052, 0.154]) {
+        tap(2810, 0.38, t)
+        note(954, 889, 0.049, t, 0.204)
+        swish(531, 1901, 0.19, t, 0.176)
+      }
+      break
+    case 'wasp':
+      for (const f of [189, 193, 378]) note(f, f * 1.34, 0.043, 0.01, 0.347, 0.061)
+      swish(1534, 702, 0.158, 0.037, 0.239)
+      break
+    case 'ray':
+      swish(460, 219, 0.33, 0.003, 0.425, 0.1)
+      note(217, 103, 0.086, 0.043, 0.342, 0.078)
+      break
     case 'goblin':
       tap(1920, 0.36, 0.081)
       swish(3270, 760, 0.215, 0.094, 0.119)
@@ -902,6 +989,24 @@ function ambience(depth) {
       for (const f of [293.66, 440, 554.36])
         tone(f, jitter(f, 0.013), 0.021, 2.48, Math.random() * 0.4, 0.66, drift)
       air(2210, 618, 0.082, 1.67, 0.33, 0.52, -pan, 4)
+      break
+    case 9:
+      for (const t of [0, 0.128, 0.326, 1.012]) drop(t, jitter(244, 0.36))
+      air(762, 278, 0.14, 2.14, 0, 0.46, drift)
+      break
+    case 10:
+      for (let i = 0; i < 5; i++) {
+        thump(2180, 266, 0.144, 0.086, i * 0.51, 0.007, pan)
+        ring(i % 2 ? 482 : 734, 0.034, i * 0.51, pan, 0.216)
+      }
+      break
+    case 11:
+      for (const f of [109, 111, 221, 332]) tone(f, f * 1.13, 0.019, 2.6, 0, 0.67, drift)
+      air(1480, 277, 0.122, 1.84, 0, 0.42, drift)
+      break
+    case 12:
+      for (const f of [138.6, 207.65, 277.2]) tone(f * 1.53, f, 0.026, 2.87, 0, 0.87, drift)
+      air(342, 1750, 0.143, 2.7, 0, 0.92, drift)
       break
     case 8: // A distant bell and its slowly beating partials.
       for (const f of [97.7, 98.3, 198, 279, 413]) tone(f, f * 0.997, 0.017, 3.41, 0, 0.06, pan)

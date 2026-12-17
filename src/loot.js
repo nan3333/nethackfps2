@@ -113,6 +113,10 @@ const sets = [
   ['cleaver', 'basalt', 'hunger', 'coal'],
   ['rapier', 'ermine', 'iris', 'mirror'],
   ['reaper', 'eclipse', 'crownfire', 'star'],
+  ['fang', 'ermine', 'seedling', 'mirror'],
+  ['maul', 'boiler', 'anvil', 'storm'],
+  ['rapier', 'veil', 'hunger', 'wind'],
+  ['trident', 'reef', 'lens', 'shard'],
 ]
 const staples = ['heal', 'ether', 'food', 'ward']
 const common = ['map', 'wand', 'vial', 'axe', 'ring', 'mail', 'pearl', 'amulet', 'saber', 'ward', 'ether']
@@ -124,11 +128,13 @@ export function assortment(depth, random) {
   if (depth >= 2) extras.push('plate')
   if (depth >= 3) extras.push('rune')
   extras.push(...sets.slice(Math.max(0, depth - 3), depth - 1).flat())
+  // Remixed late sets can share gear. Keep the specialty exclusive to the merchant.
+  const pool = [...new Set(extras.filter((k) => !local.includes(k)))]
   const draw = (pool) => pool.splice(Math.floor(random() * pool.length), 1)[0]
   const featured = [local[0], local[3], draw(local.slice(1, 3))]
   const exclusive = draw([...featured])
-  const drops = [...local.filter((k) => k !== exclusive), ...Array.from({ length: 5 }, () => draw(extras))]
-  const stock = [...staples, ...featured, draw(extras.filter((k) => !staples.includes(k)))]
+  const drops = [...local.filter((k) => k !== exclusive), ...Array.from({ length: 5 }, () => draw(pool))]
+  const stock = [...staples, ...featured, draw(pool.filter((k) => !staples.includes(k)))]
   // One codex per floor, with a second distinct title often on the trader's shelf.
   const titles = ['lifeBook', 'emberBook']
   if (depth >= 2) titles.push('book')

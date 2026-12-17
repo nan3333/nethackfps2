@@ -34,13 +34,13 @@ const engraving = `<svg aria-hidden="true" class="belfry" viewBox="0 0 460 130" 
   <path d="M216 115h33m-31-6h27m-25-6h22m-20-5h17m-15-5h13m-11-5h9" fill="none" stroke="#f2c681" stroke-width="2"/>
 </svg>`
 
-export function prologue(name, replaceSave) {
+export function prologue(name, replaceSave, crown) {
   return `<article class="oath">
     ${engraving}
     <h2>${ink('The Buried Bells', 2)}</h2>
     <p>They buried the city bells with the Cinder King. For a hundred years the streets were silent. Last night, beneath our feet, the bells began to ring.</p>
     <h3>Your charge, ${name}</h3>
-    <p>Descend to the <strong>Throne of Ash on <span>depth 8</span></strong>. Slay the Cinder King and take the Hollow Crown.</p>
+    <p>Descend to the <strong>Throne of Ash on <span>depth ${crown}</span></strong>. Slay the Cinder King and take the Hollow Crown.</p>
     <p>Take the Crown to the <strong>up ladder on <span>depth 1</span></strong>. Each floor grows more dangerous as you climb.</p>
     <button data-do="descend" class="primary">Enter the Undercroft</button>
     ${replaceSave ? '<small>Entering replaces your saved run.</small>' : ''}

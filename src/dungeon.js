@@ -95,7 +95,7 @@ function chandelierChain(b, x, z, len) {
     }
   }
 }
-export function section(f, X, Z, seed, lamps, mat, depth) {
+export function section(f, X, Z, seed, lamps, mat, depth, level = depth) {
   const b = new Batch(),
     r = rng((X * 823 + Z * 391 + seed) >>> 0)
   const rows = themes[depth - 1].rows,
@@ -109,7 +109,7 @@ export function section(f, X, Z, seed, lamps, mat, depth) {
       const shaft = f.objects.find((o) => o.x === i && o.z === j && (o.kind === 'up' || o.kind === 'down'))
       if (shaft) {
         const up = shaft.kind === 'up'
-        buildShaft(b, x, z, up, ropeAt(depth, up), r)
+        buildShaft(b, x, z, up, ropeAt(level, up), r)
       }
       if (shaft?.kind !== 'down')
         for (const a of [-0.6, 0.6])

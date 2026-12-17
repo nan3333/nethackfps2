@@ -1,3 +1,5 @@
+import { openCodex, studyDuration } from './study.js'
+import { townSquare } from './town.js'
 import { followHero, Orbit } from './camera.js'
 import { heroModel } from './heroes.js'
 import { treasures, codices } from './loot.js'
@@ -161,9 +163,13 @@ export class View {
       c.updateProjectionMatrix()
     }
   }
+  get busy() {
+    return !!(this.trip || this.opening || this.study)
+  }
   climb(game, event) {
     const pos = (o) => new T.Vector3(o.x * tile, 0, o.z * tile)
     this.trip = {
+      final: event.final,
       ascending: event.ascending,
       from: this.camera.position.clone(),
       origin: pos(event.origin),
@@ -181,6 +187,10 @@ export class View {
     const { s, f } = game
     const traveled = this.f !== f
     if (traveled) {
+      if (this.town) {
+        this.town.dispose()
+        this.town = null
+      }
       for (const effect of this.effects) {
         this.scene.remove(effect.g)
         effect.material?.dispose()
@@ -204,9 +214,9 @@ export class View {
       this.f = f
       this.yaw = s.yaw
       this.camera.position.set(s.x * tile, 1.58, s.z * tile)
-      this.mat.changeDepth(s.depth)
-      this.theme = themes[s.depth - 1]
-      this.fire = this.flames[s.depth - 1] ??= glowTexture(true, this.theme.fire)
+      this.mat.changeDepth(game.biome)
+      this.theme = themes[game.biome - 1]
+      this.fire = this.flames[game.biome - 1] ??= glowTexture(true, this.theme.fire)
       this.dust.material.color.set(this.theme.mote)
       this.dust.material.size = s.depth === 4 ? 0.033 : s.depth === 6 ? 0.022 : 0.013
     }
@@ -221,7 +231,7 @@ export class View {
         for (let z = z0 - 12; z <= z0 + 12; z += 4) {
           if (x < 0 || z < 0 || x > 28 || z > 28 || this.sections.has(key(x, z))) continue
           const lamps = [],
-            mesh = section(f, x, z, s.seed + 7919 * s.depth, lamps, this.mat.world, s.depth)
+            mesh = section(f, x, z, s.seed + 7919 * s.depth, lamps, this.mat.world, game.biome, s.depth)
           this.scene.add(mesh)
           this.sections.set(key(x, z), { mesh, lamps })
         }
@@ -343,6 +353,7 @@ export class View {
         this.motion = e.type
         this.actionKind = e.kind
       }
+      if (e.type === 'study' && !s.end) this.study = openCodex(this, e.kind, now)
       if (e.type === 'step') {
         const continuing = this.walk && now - this.walk.t < stepMs / 1000 + 0.08
         const heading = Math.atan2(s.x - e.from.x, e.from.z - s.z)
@@ -609,6 +620,19 @@ export class View {
   render(game, t, delta, title = false) {
     const trip = this.trip,
       progress = trip ? clamp((t - trip.time) / climbDuration) : 0
+    if ((trip?.final && (progress >= 0.5 || trip.skip)) || this.town) {
+      if (!this.town) {
+        this.town = townSquare(this, game)
+        this.town.start = t
+        this.arm.visible = true
+        this.hands.forEach((hand) => (hand.visible = false))
+      }
+      if (trip?.skip) this.town.start = t - this.town.duration
+      const elapsed = t - this.town.start
+      this.town.render(elapsed)
+      if (trip?.skip || elapsed >= this.town.duration) this.trip = null
+      return
+    }
     if (trip && progress >= 0.5 && this.f !== game.f) this.sync(game)
     const s = game.s,
       cam = this.camera,
@@ -828,6 +852,16 @@ export class View {
         this.consumable = null
       }
     }
+    if (this.study) {
+      const u = t - this.study.start
+      a.position.y -=
+        1.4 *
+        (T.MathUtils.smoothstep(u, 0, 0.26) - T.MathUtils.smoothstep(u, studyDuration - 0.27, studyDuration))
+      if (u >= studyDuration) {
+        this.study.dispose()
+        this.study = null
+      } else this.study.animate(t)
+    }
     if (trip) {
       climbPose(this, trip, progress)
       if (progress >= 1) this.trip = null
@@ -836,7 +870,7 @@ export class View {
     const r = this.renderer
     r.clear()
     r.render(this.scene, active)
-    if (!title && active === cam) {
+    if (!title && (active === cam || this.study)) {
       r.clearDepth()
       r.render(this.overlay, this.eye)
     }
