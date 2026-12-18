@@ -6,13 +6,26 @@ A browser-based roguelike with first- and third-person views built with Three.js
 
 ## Screenshots
 
-| The Hollow Crown | First person · Frost Chapel |
+| The Hollow Crown · v1.5.1 | Character and spellbook |
 | --- | --- |
-| ![The title screen with a goblin guarding the entrance](docs/screenshots/title.jpg) | ![Facing a rime moth in the blue light of the Frost Chapel](docs/screenshots/frost-chapel.jpg) |
-| **Third person · Lightning Bolt** | **Character and spellbook** |
-| ![A Warden casting lightning at a Hollow Guard](docs/screenshots/lightning.jpg) | ![The character sheet with equipped gear, backpack, spellbook and hotbar](docs/screenshots/character.jpg) |
-| **Learning Fireball** | **Clockwork Vault** |
-| ![A flame rises from the open Codex of embers](docs/screenshots/reading.jpg) | ![A brass sentinel guards the gear-lined hall on depth nine](docs/screenshots/clockwork.jpg) |
+| ![A Hollow Guard stands beside the title menu in the Frost Chapel](docs/screenshots/title.jpg) | ![The Warden in scale mail beside the backpack, spellbook and hotbar](docs/screenshots/character.jpg) |
+| **The hound in the Pale Court** | **Lantern Trader in the Black Forge** |
+| ![A Warden in Vault plate and a stray hound face an Ivory Masquer](docs/screenshots/hound.jpg) | ![The hooded trader holds a lantern in a torchlit forge](docs/screenshots/trader.jpg) |
+| **Dodge roll · Frost Chapel** | **Lightning Bolt · Drowned Abbey** |
+| ![A Warden rolls beneath a glowing dart fired by a rime moth](docs/screenshots/frost-chapel.jpg) | ![A Hexblade strikes a lantern maw with lightning while Aegis is active](docs/screenshots/lightning.jpg) |
+| **Yew longbow · Clockwork Vault** | **Glass Aegis · Undercroft** |
+| ![A Ranger aims a blue-tipped arrow at a brass sentinel between turning gears](docs/screenshots/clockwork.jpg) | ![A green shield of light surrounds the player’s hands as a frozen Hollow Guard blocks the way](docs/screenshots/aegis.jpg) |
+| **Finding the Codex of embers** | **Learning Fireball** |
+| ![A red spellbook floats in golden light above an open chest](docs/screenshots/treasure.jpg) | ![A flame rises from the pages of the open codex](docs/screenshots/reading.jpg) |
+
+<details>
+<summary>Show the final encounter and reward (spoilers)</summary>
+
+| The Cinder King | The Hollow Crown |
+| --- | --- |
+| ![The Cinder King raises his serrated sword in the Throne of Ash](docs/screenshots/cinder-king.jpg) | ![Golden rays shine from the Crown under a red stone arch](docs/screenshots/crown.jpg) |
+
+</details>
 
 ## Play locally
 
