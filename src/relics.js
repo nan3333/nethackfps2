@@ -9,7 +9,7 @@ const gold = 0xffba45,
 
 // Build continuous facets along an asymmetric blade cross section.
 // Rows store height, center offset, half width and thickness.
-function facets(b, rows, profile) {
+export function facets(b, rows, profile) {
   for (let i = 1; i < rows.length; i++) {
     function at(j, k) {
       const [y, x, w, h] = rows[j],
@@ -18,7 +18,11 @@ function facets(b, rows, profile) {
     }
     for (let j = 1; j < profile.length; j++) {
       const color = profile[j][2]
-      b.quad(at(i - 1, j - 1), at(i - 1, j), at(i, j), at(i, j - 1), color, Array.isArray(color) ? 5 : 2)
+      const face = [at(i - 1, j - 1), at(i - 1, j), at(i, j), at(i, j - 1)]
+      const tex = Array.isArray(color) ? 5 : 2
+      b.quad(...face, color, tex)
+      // A closed ridge catches light on both the wielded and reverse faces.
+      b.quad(...face.reverse().map(([x, y, z]) => [x, y, -z]), color, tex)
     }
   }
 }
@@ -36,21 +40,49 @@ export function glassSaber(b) {
     [0.239, 0.001, 0.038, 0.015],
     [0.322, 0.002, 0.036, 0.014],
     [0.431, 0.009, 0.034, 0.014],
-    [0.531, 0.026, 0.036, 0.014],
-    [0.597, 0.048, 0.04, 0.013],
-    [0.667, 0.083, 0.036, 0.011],
+    [0.531, 0.024, 0.042, 0.016],
+    [0.597, 0.043, 0.056, 0.015],
+    [0.667, 0.083, 0.039, 0.011],
     [0.723, 0.135, 0.019, 0.009],
     [0.771, 0.197, 0, 0],
   ]
   facets(b, rows, [
     [-1, 0],
     [-0.82, 0.47, frost],
-    [-0.21, 0.98, 0x54d9ff],
-    [0.05, 1, 0x1063a3],
+    [-0.21, 0.98, 0x2a97bd],
+    [0.05, 1, cobalt],
     [0.21, 0.9, ice],
     [0.62, 0.61, 0x1e93cb],
     [1, 0, 0xa9faff],
   ])
+  // Fractures follow the outside of the glass rather than crossing the spine.
+  for (const f of [-1, 1]) {
+    trim(
+      b,
+      [
+        [0.008, 0.521, 0.013 * f],
+        [0.048, 0.588, 0.016 * f],
+        [0.029, 0.571, 0.015 * f],
+        [0.067, 0.639, 0.015 * f],
+        [0.103, 0.669, 0.01 * f],
+      ],
+      frost,
+      0.0045,
+      0.001
+    )
+    trim(
+      b,
+      [
+        [0, 0.12, 0],
+        [-0.102, 0.061, 0.072 * f],
+        [-0.154, 0.015, 0.035 * f],
+        [-0.162, -0.023, 0.014],
+      ],
+      cobalt,
+      0.015,
+      0.006
+    )
+  }
   for (let i = 2; i < rows.length - 2; i++) {
     const [y, x, w, h] = rows[i]
     b.rod([x - w * 0.67, y, h * 0.83], [x - w * 0.15, y + 0.025, h + 0.001], 0.0027, 0, ice, 5)
@@ -101,7 +133,6 @@ export function glassSaber(b) {
   b.ball(0, 0.142, 0.052, 0.096, 0.141, 0.057, silver, 2)
   b.ball(0, 0.143, 0.071, 0.066, 0.113, 0.042, ice, 2)
   b.ball(-0.01, 0.163, 0.089, 0.021, 0.039, 0.017, frost, 5)
-  b.ball(0, -0.159, 0, 0.124, 0.104, 0.11, cobalt)
 }
 export function sunsteel(b) {
   // Split prongs around a floating sliver of sunlight.
@@ -115,7 +146,7 @@ export function sunsteel(b) {
       [0.596, 0.06, 0.022],
       [0.698, 0.054, 0.025],
       [0.82, 0.013, 0],
-    ].map(([y, x, w]) => [y, x * side, w, 0.019])
+    ].map(([y, x, w]) => [y, x * side, w, Math.min(0.019, w)])
     facets(b, rows, [
       [-1, 0],
       [-0.72, 0.45, gold],
@@ -136,6 +167,11 @@ export function sunsteel(b) {
         0.003,
         0.002
       )
+    }
+    for (const f of [-1, 1]) {
+      b.rod([side * 0.057, 0.542, 0.02 * f], [side * 0.056, 0.711, 0.017 * f], 0.01, 0.001, sun, 5, 4)
+      b.box(side * 0.056, 0.525, 0.021 * f, 0.042, 0.042, 0.012, gold, 2, 0, 0, 0.785)
+      b.box(side * 0.056, 0.525, 0.029 * f, 0.024, 0.024, 0.01, obsidian, 2, 0, 0, 0.785)
     }
     trim(
       b,
@@ -173,7 +209,8 @@ export function sunsteel(b) {
     b.rod([side * 0.153, 0.112, 0.01], [side * 0.174, 0.043, 0.014], 0.026, 0.001, bronze)
   }
   b.rod([0, 0.206, 0], [0, 0.53, 0], 0.007, 0.002, sun, 5)
-  b.ball(0, 0.638, 0, 0.058, 0.222, 0.034, sun, 5)
+  b.rod([0, 0.61, 0], [0, 0.74, 0], 0.032, 0.001, sun, 5, 4)
+  b.rod([0, 0.61, 0], [0, 0.553, 0], 0.032, 0.001, frost, 5, 4)
   b.rod([0, 0.153, -0.04], [0, 0.153, 0.05], 0.109, 0.083, obsidian, 2, 8)
   for (let i = 0; i < 12; i++) {
     const a = (i * Math.PI) / 6
@@ -194,16 +231,17 @@ export function ashAxe(b) {
     b.rod([0, 0.118 + 0.032 * j, 0], [0, 0.143 + 0.032 * j, 0], 0.038, 0.038, j % 4 ? 0x492322 : bronze)
   for (const side of [-1, 1]) {
     const profile = [
-      [0.346, 0.171, 0.0001],
-      [0.452, 0.143, 0.081],
+      [0.317, 0.194, 0],
+      [0.396, 0.182, 0.049],
+      [0.452, 0.157, 0.095],
       [0.494, 0.116, 0.12],
-      [0.58, 0.12, 0.124],
-      [0.651, 0.132, 0.084],
-      [0.721, 0.168, 0.0001],
+      [0.58, 0.134, 0.138],
+      [0.651, 0.151, 0.094],
+      [0.728, 0.195, 0],
     ]
     facets(
       b,
-      profile.map(([y, x, w]) => [y, x * side, w, 0.037]),
+      profile.map(([y, x, w]) => [y, x * side, w, Math.min(0.037, w)]),
       [
         [-1, 0],
         [-0.79, 0.42, silver],
@@ -212,7 +250,25 @@ export function ashAxe(b) {
         [1, 0, 0xe9eafe],
       ]
     )
-    for (let j = 0; j < 3; j++) b.ball(side * (0.06 + j * 0.046), 0.545, 0.044, 0.024, 0.024, 0.014, gold)
+    for (const f of [-1, 1]) {
+      trim(
+        b,
+        [
+          [side * 0.182, 0.407, 0.034 * f],
+          [side * 0.138, 0.513, 0.04 * f],
+          [side * 0.141, 0.588, 0.04 * f],
+          [side * 0.181, 0.683, 0.029 * f],
+        ],
+        obsidian,
+        0.009,
+        0.005
+      )
+      for (let j = 0; j < 3; j++) {
+        const y = 0.49 + j * 0.047
+        b.rod([side * 0.139, y, 0.04 * f], [side * 0.185, y + 0.026, 0.027 * f], 0.008, 0.002, bronze, 2, 4)
+      }
+      b.ball(side * 0.088, 0.546, 0.03 * f, 0.039, 0.04, 0.028, gold, 2)
+    }
   }
   for (const y of [0.419, 0.617]) b.rod([0, y, 0], [0, y + 0.053, 0], 0.066, 0.062, bronze, 2)
   b.rod([0, 0.67, 0], [0, 0.785, 0], 0.042, 0, silver)

@@ -1,7 +1,52 @@
 import { createScore } from './music.js'
-let score
+import { createBank, strides, swings, themes } from './recordings.js'
+let score, bank, draft
+// Indexed by biome. The extra floors precede the throne, even though its ID
+// is 8. The paired fundamentals beat faster and the fifth narrows on descent.
+const rooms = [
+  { gain: 0.115, rate: 1, wind: 235, root: 44, beat: 0.29, upper: 1.498 }, // title
+  { gain: 0.145, rate: 0.97, wind: 270, root: 49, beat: 0.16, upper: 1.5 }, // undercroft
+  { gain: 0.14, rate: 0.82, wind: 168, root: 41.2, beat: 0.21, upper: 1.498 }, // salt
+  { gain: 0.19, rate: 0.93, wind: 418, root: 36.7, beat: 0.29, upper: 1.49 }, // forge
+  { gain: 0.152, rate: 0.86, wind: 576, root: 55, beat: 0.32, upper: 1.486 }, // frost
+  { gain: 0.195, rate: 0.78, wind: 310, root: 43.65, beat: 0.4, upper: 1.48 }, // abbey
+  { gain: 0.18, rate: 0.93, wind: 468, root: 32.7, beat: 0.53, upper: 1.47 }, // pits
+  { gain: 0.19, rate: 0.81, wind: 205, root: 51.91, beat: 0.62, upper: 1.46 }, // court
+  { gain: 0.19, rate: 0.81, wind: 145, root: 36.7, beat: 1.42, upper: 1.414 }, // throne
+  { gain: 0.17, rate: 0.8, wind: 232, root: 46.25, beat: 0.71, upper: 1.45 }, // garden
+  { gain: 0.105, rate: 0.74, wind: 408, root: 41.2, beat: 0.85, upper: 1.44 }, // vault
+  { gain: 0.163, rate: 0.83, wind: 339, root: 41.2, beat: 1.02, upper: 1.43 }, // hive
+  { gain: 0.18, rate: 0.73, wind: 162, root: 34.65, beat: 1.21, upper: 1.42 }, // sea
+]
+const roomName = (depth) => (depth === 0 ? 'shaft' : depth > 0 && depth <= 12 ? 'room' + depth : undefined)
+export function prepareScene(depth, mood) {
+  if (depth != null) return bank?.prepare(mood ?? themes[depth], roomName(depth))
+}
 export function music(depth, quiet, mood, run) {
-  score?.play(muted || !levels.music || !levels.master ? null : depth, quiet, mood, run)
+  if (!ctx) return
+  if (muted) depth = null
+  prepareScene(depth, mood)
+  const room = depth == null ? null : bank?.get(roomName(depth))
+  if (draft && room !== draft.source.buffer) {
+    draft.level.gain.setTargetAtTime(0, ctx.currentTime, 0.12)
+    draft.source.stop(ctx.currentTime + 0.75)
+    draft = null
+  }
+  if (room && !draft) {
+    const profile = rooms[depth]
+    const source = ctx.createBufferSource()
+    source.buffer = room
+    source.playbackRate.value = profile.rate
+    source.loop = true
+    const level = ctx.createGain()
+    level.gain.value = 0
+    level.gain.setTargetAtTime(profile.gain, ctx.currentTime, 0.45)
+    source.connect(level).connect(buses.ambience.dry)
+    source.start()
+    draft = { source, level }
+  }
+  const track = levels.music && levels.master && !bank?.loading(mood ?? themes[depth]) ? depth : null
+  score.play(track, quiet, mood, run, track == null ? undefined : bank?.get(mood ?? themes[depth]))
 }
 let ctx,
   out,
@@ -27,12 +72,19 @@ export const volumeLabels = {
   menus: 'Menus',
 }
 const buses = {}
+const pads = []
+const voices = new Map()
+const wingbeats = new WeakMap()
+const limits = { calls: 4, movement: 4, steps: 2, combat: 5, spells: 2, items: 2, menus: 2, ambience: 3 }
+let category
 const levels = {}
 export function volumes() {
   return { ...levels }
 }
 function volumeGain(key) {
-  return key === 'master' && muted ? 0 : levels[key] / 100
+  if (key === 'master' && muted) return 0
+  // +8 dB for the score, before ducking. Keep saved slider positions intact.
+  return (levels[key] / 100) * (key === 'music' ? 2.5 : 1)
 }
 export function setVolumes(values = {}) {
   for (const key of Object.keys(volumeLabels)) {
@@ -48,7 +100,7 @@ setVolumes()
 const categories = {
   music: [],
   ambience: ['ambience', 'crackle', 'peal'],
-  calls: ['idle', 'greet', 'attack', 'slain'],
+  calls: ['idle', 'greet', 'attack', 'slain', 'growl'],
   movement: ['move'],
   steps: ['step', 'jump', 'travel'],
   combat: ['swing', 'shot', 'hit', 'hurt', 'aim', 'enrage'],
@@ -83,12 +135,24 @@ function environment() {
   reverb.connect(out)
   // Adjust the direct signal and the room send together. Keep a single
   // convolution for the entire dungeon, even when several creatures attack.
+  let roomDirect
   for (const key of Object.keys(categories)) {
     const dry = ctx.createGain(),
       wet = ctx.createGain()
     dry.gain.value = wet.gain.value = volumeGain(key)
-    dry.connect(out)
-    wet.connect(room)
+    if (key === 'music' || key === 'ambience') {
+      const pad = ctx.createGain()
+      dry.connect(pad).connect(out)
+      pads.push(pad.gain)
+      if (key === 'ambience') {
+        // Reflections and the reverb send must also give way to a warning.
+        roomDirect = pad
+        const send = ctx.createGain()
+        wet.connect(send).connect(room)
+        pads.push(send.gain)
+      }
+    } else dry.connect(out)
+    if (key !== 'ambience') wet.connect(room)
     buses[key] = { dry, wet }
   }
   // Two dark, offset reflections of the environment only. Keep bass, combat
@@ -96,7 +160,7 @@ function environment() {
   const high = ctx.createBiquadFilter()
   high.type = 'highpass'
   high.frequency.value = 115
-  buses.ambience.dry.connect(high)
+  roomDirect.connect(high)
   for (const [lag, pan, cutoff, level] of [
     [0.089, -0.78, 2600, 0.22],
     [0.157, 0.76, 1750, 0.18],
@@ -131,7 +195,7 @@ function environment() {
   lfo.connect(amount)
   amount.connect(low.frequency)
   lfo.start()
-  gain.gain.value = 0.053
+  gain.gain.value = 0.036
   air.connect(low)
   low.connect(gain)
   gain.connect(buses.ambience.dry)
@@ -148,7 +212,7 @@ function environment() {
     src.start()
   }
 }
-export function enable(silent = false) {
+export function enable(silent = false, files = {}) {
   const changed = muted !== silent
   muted = silent
   if (!window.AudioContext) return
@@ -175,6 +239,8 @@ export function enable(silent = false) {
   }
   if (ctx.state === 'suspended') ctx.resume().catch(() => {})
   if (changed) master.gain.setTargetAtTime(volumeGain('master'), ctx.currentTime, 0.009)
+  if (!silent && !bank) bank = createBank(ctx, files)
+  return bank?.ready
 }
 // Coordinates use dungeon tiles. Face negative Z at yaw zero, as in Three.js.
 // Updating the listener also turns sustained calls and echoes as you look around.
@@ -215,39 +281,30 @@ export function listen(listener, active) {
   const depth = active ? listener.depth : 0
   if (depth === lastDepth) return
   lastDepth = depth
-  const [wind, root] = [
-    [235, 44],
-    [270, 49],
-    [168, 41.2],
-    [418, 36.7],
-    [576, 55],
-    [310, 43.65],
-    [468, 32.7],
-    [205, 51.91],
-    [145, 36.7],
-    [232, 58.27],
-    [408, 61.74],
-    [339, 41.2],
-    [162, 46.25],
-  ][depth]
+  const { wind, root, beat, upper } = rooms[depth] ?? rooms[0]
   breeze.setTargetAtTime(wind, ctx.currentTime, 0.76)
-  roomTone.forEach((f, i) => f.setTargetAtTime([root, root + 0.29, root * 1.498][i], ctx.currentTime, 0.81))
+  roomTone.forEach((f, i) => f.setTargetAtTime([root, root + beat, root * upper][i], ctx.currentTime, 0.81))
 }
 
 // All layers in one call or footfall share one positional source. The
 // browser's binaural filter supplies ear delays and front/back cues.
-function sourceAt(e, listener, height = 0) {
+function sourceAt(e, listener, height = 0, roomGain = 1) {
   const { m, from } = e
   const dx = m.x - listener.x,
     dz = m.z - listener.z
   const range = Math.max(1, Math.hypot(dx, dz))
   const rear = Math.max(0, (dz * Math.cos(listener.yaw) - dx * Math.sin(listener.yaw)) / range)
   const blocked = e.blocked ?? listener.blocked
+  const corner = blocked && e.corner
   const source = ctx.createGain(),
     filter = ctx.createBiquadFilter(),
     p = ctx.createPanner()
   filter.type = 'lowpass'
-  filter.frequency.value = blocked ? 1050 : Math.max(3900, 14200 - 750 * range - 6600 * rear)
+  filter.frequency.value = corner
+    ? 3400
+    : blocked
+      ? 1050
+      : Math.min(ctx.sampleRate / 2, Math.max(3900, 14200 - 750 * range - 6600 * rear))
   filter.Q.value = 0.45
   p.panningModel = 'HRTF'
   p.rolloffFactor = 0 // apply distance once, below, in tiles
@@ -265,7 +322,7 @@ function sourceAt(e, listener, height = 0) {
       } else param.value = m[axis]
     }
   }
-  source.gain.value = ((blocked ? 0.46 : 1) * (1 + rear * 0.12)) / (1 + 0.29 * (range - 1))
+  source.gain.value = ((corner ? 0.77 : blocked ? 0.46 : 1) * (1 + rear * 0.12)) / (1 + 0.29 * (range - 1))
   source.connect(filter)
   filter.connect(p)
   // Boots carry most of their energy below the frequencies where HRTF
@@ -277,7 +334,7 @@ function sourceAt(e, listener, height = 0) {
     balance.connect(bus.dry)
   } else p.connect(bus.dry)
   const send = ctx.createGain()
-  send.gain.value = blocked ? 1 : 0.56 + rear * 0.23
+  send.gain.value = (blocked ? 1 : 0.56 + rear * 0.23) * roomGain
   p.connect(send)
   send.connect(bus.wet)
   return source
@@ -285,7 +342,7 @@ function sourceAt(e, listener, height = 0) {
 
 // Local effects use simple stereo pans. Creature voices instead feed
 // the shared mono input of their spatial source.
-function route(node, pan, at, span) {
+function route(node, pan, at, span, roomGain = 1) {
   if (typeof pan === 'object' && !Array.isArray(pan)) {
     node.connect(pan)
     return
@@ -296,7 +353,201 @@ function route(node, pan, at, span) {
   p.pan.linearRampToValueAtTime(r, at + span)
   node.connect(p)
   p.connect(bus.dry)
-  p.connect(bus.wet)
+  if (roomGain === 1) p.connect(bus.wet)
+  else {
+    const send = ctx.createGain()
+    send.gain.value = roomGain
+    p.connect(send).connect(bus.wet)
+  }
+}
+
+// Keep the original transient. Tuck a darker, lower copy just behind it,
+// fading it out before it can repeat a second swing or a creature's call.
+const sweep = { depth: 0.54, span: 0.27, room: 1.45 }
+const strike = { depth: 0.68, span: 0.24, room: 1.95, punch: 0.44, pitch: 143 }
+const pierce = { depth: 0.52, span: 0.19, room: 1.65, punch: 0.32, pitch: 184 }
+const crush = { depth: 0.76, span: 0.32, room: 2.15, punch: 0.54, pitch: 121 }
+const burst = { depth: 0.55, span: 0.38, room: 2, punch: 0.26, pitch: 164 }
+const blast = { depth: 0.48, span: 0.46, room: 2.25, punch: 0.38, pitch: 110 }
+const crack = { depth: 0.36, span: 0.16, room: 1.85, cutoff: 3800, rate: 0.83 }
+const spellMix = {
+  bolt: crack,
+  wand: crack,
+  storm: blast,
+  fireball: blast,
+  ice: burst,
+  shard: burst,
+  lance: burst,
+  bell: burst,
+  siphon: burst,
+}
+
+// The impact follows the windup or the falling body. Offsets for deaths
+// are relative to the call, which starts 85 ms after the killing blow.
+const creatureWeight = {
+  king: { fall: 1.08, pitch: 84, punch: 0.57, metal: 0.48 },
+  knight: { fall: 0.57, pitch: 128, punch: 0.38, metal: 0.8 },
+  furnace: { fall: 0.55, pitch: 115, punch: 0.42, metal: 0.57 },
+  sentinel: { fall: 0.49, pitch: 108, punch: 0.45, metal: 0.65 },
+  puff: { fall: 0.25, pitch: 102, punch: 0.23 },
+  angler: { fall: 0.41, pitch: 119, punch: 0.25 },
+  scorpion: { fall: 0.36, pitch: 167, punch: 0.21 },
+}
+const spectral = { wraith: 485, oracle: 775, mask: 1130, bones: 910, ray: 275, moth: 1370, king: 325 }
+function creatureMix(kind, e) {
+  if (kind === 'hound') return
+  const dying = e.type === 'slain'
+  const ghost = spectral[kind]
+  const large = creatureWeight[kind]
+  const quiet = e.type === 'idle' || e.type === 'greet'
+  if (quiet) {
+    const volume =
+      { newt: 0.69, mask: 0.77, sentinel: 0.83, moth: 0.38, ray: 0.42, bat: 0.49, oracle: 0.76, king: 0.74 }[
+        kind
+      ] ?? 0.6
+    return {
+      volume: volume * (e.type === 'idle' ? 0.9 : 1),
+      depth: large ? 0.76 : 0.43,
+      rate: large ? 0.68 : 0.82,
+      cutoff: large ? 1300 : 2750,
+      span: large || ghost ? 1.18 : 0.68,
+      room: ghost ? 2.2 : 1.55,
+      ghost: ghost && kind !== 'moth' ? ghost * 0.82 : 0,
+      glide: 0.69,
+      breath: large && kind,
+    }
+  }
+  if (e.type !== 'attack' && !dying) return
+  const mix = {
+    volume: dying ? 0.67 : 0.61,
+    depth: large ? 0.78 : ghost ? 0.65 : 0.47,
+    span: dying ? 0.67 : 0.36,
+    rate: large ? 0.65 : 0.78,
+    cutoff: large ? 1050 : 2700,
+    room: large ? 1.85 : 1.4,
+  }
+  if (['king', 'mask', 'bat'].includes(kind) || (dying && kind === 'newt')) mix.volume *= 1.23
+  if (large) {
+    mix.contact = dying ? large.fall : e.contact == null ? 0.166 : e.contact - (e.delay ?? 0)
+    mix.pitch = large.pitch
+    mix.punch = large.punch
+    mix.metal = large.metal
+    mix.span = mix.contact + (large.metal ? 0.78 : 0.45)
+  }
+  if (ghost) {
+    mix.ghost = ghost
+    mix.span = Math.max(mix.span, dying ? 1.48 : 0.81)
+    mix.room = 3.2
+    mix.glide = dying ? 0.47 : 1.21
+  }
+  return mix
+}
+
+function reinforce(source, gain, start, mix) {
+  const delay = start - ctx.currentTime
+  const body = ctx.createBufferSource()
+  body.buffer = source.buffer
+  body.playbackRate.value = source.playbackRate.value * (mix.rate ?? 0.71)
+  if (mix.breath) {
+    const f = creatureWeight[mix.breath].pitch * source.playbackRate.value
+    if (mix.breath === 'sentinel' || mix.breath === 'furnace') {
+      // Pressure release and the metallic vibration left in the housing.
+      air(f * 4, f * 2, 0.69, 1.12, delay, 0.23, gain, 2, f * 12)
+      ring(f * 3.1, 0.094, delay + 0.16, gain, 0.79)
+    } else if (mix.breath === 'scorpion') {
+      for (const t of [0.06, 0.19, 0.245]) air(3800, 920, 0.64, 0.12, delay + t, 0.014, gain)
+    } else {
+      air(f * 4, f * 2, 0.65, 1.12, delay, 0.27, gain, 2, f * 7)
+      throat(f * 0.8, f, f * 0.63, f * 4.8, 0.98, delay + 0.12, mix.breath === 'king' ? 0.42 : 0.27, gain)
+    }
+  }
+  // Let the second voice peel away in pitch. A narrow breath swells through
+  // the gap, then falls with the death cry or climbs with an attack.
+  if (mix.ghost) {
+    body.playbackRate.setValueAtTime(body.playbackRate.value, start)
+    body.playbackRate.exponentialRampToValueAtTime(mix.glide, start + mix.span * 0.68)
+    const f = mix.ghost * source.playbackRate.value
+    air(f * 0.6, f * mix.glide, 0.93, mix.span, delay, mix.span * 0.3, gain, 9, f)
+    air(f * 1.8, f * 0.74, 0.61, mix.span, delay, mix.span * 0.39, gain, 13, f * 1.05)
+    // Two close pitches beat against one another, then drift out of tune.
+    tone(f * 0.48, f * mix.glide * 0.46, 0.052, mix.span, delay, mix.span * 0.22, gain, 1, f * 0.52)
+    tone(f * 0.53, f * mix.glide * 0.57, 0.044, mix.span, delay, mix.span * 0.25, gain, 1, f * 0.51)
+  }
+  const filter = ctx.createBiquadFilter()
+  filter.type = 'lowpass'
+  filter.frequency.value = mix.cutoff ?? 1600
+  const level = ctx.createGain()
+  level.gain.setValueAtTime(mix.depth, start)
+  level.gain.setTargetAtTime(0, start + mix.span * 0.35, mix.span * 0.11)
+  body.connect(filter).connect(level).connect(gain)
+  body.start(start + (mix.ghost ? 0.067 : 0.009))
+  body.stop(start + mix.span)
+  // Short resonant knock under contact. No bass hit on a miss or basic bolt.
+  if (mix.punch) {
+    const at = delay + (mix.contact ?? 0)
+    const pitch = mix.pitch * source.playbackRate.value
+    tone(pitch, 32, mix.punch, mix.contact == null ? mix.span : 0.43, at, 0.006, gain)
+    if (mix.contact != null) thump(pitch * 9, 76, mix.punch * 1.85, 0.39, at, 0.005, gain)
+    const armor = mix.metal && bank.get('block')
+    if (armor) {
+      // A muffled plate rattle at contact, sharing distance and voice limits.
+      const plate = ctx.createBufferSource()
+      plate.buffer = armor
+      plate.playbackRate.value = mix.metal * source.playbackRate.value
+      const rattle = ctx.createGain()
+      rattle.gain.value = 0.38
+      plate.connect(rattle).connect(gain)
+      plate.start(start + mix.contact + 0.016)
+    }
+  }
+}
+
+// Never queue a late impact while decoding. Missing clips fall through to synthesis.
+function sample(id, volume, delay = 0, pan = 0, rate = 1, mix) {
+  const buffer = bank?.take(id)
+  if (!buffer) return false
+  if (!levels[category] || !levels.master) return true
+  const now = ctx.currentTime
+  const at = now + delay
+  const live = (voices.get(category) ?? []).filter((v) => v.end > now)
+  // Fade the oldest tail before a fast repeat. Never truncate the new attack.
+  if (live.length >= limits[category]) {
+    const old = live.shift()
+    old.gain.setTargetAtTime(0, now, 0.009)
+    old.source.stop(now + 0.055)
+  }
+  const source = ctx.createBufferSource()
+  source.buffer = buffer
+  source.playbackRate.value = rate
+  const gain = ctx.createGain()
+  const overlap = live.filter((v) => v.end > at && Math.abs(v.at - at) < 0.12).length
+  // Movement cues are already ranked by distance and threat. Give the first
+  // source space and stagger simultaneous deaths rather than stacking peaks.
+  const crowd = category === 'calls' || category === 'movement'
+  gain.gain.value = volume / (crowd ? 1 + overlap * 0.62 : Math.sqrt(1 + overlap))
+  if (crowd && id.endsWith('-death')) delay += overlap * 0.044
+  const start = now + delay
+  const duration = Math.max(buffer.duration / rate, mix?.span ?? 0)
+  live.push({ source, gain: gain.gain, at: start, end: start + duration })
+  voices.set(category, live)
+  source.connect(gain)
+  if (mix) reinforce(source, gain, start, mix)
+  route(gain, pan, start, Math.min(0.32, duration), mix?.room)
+  source.start(start)
+  return true
+}
+
+// Duck the score and room tone separately from the user's persistent mixer gains.
+let warningUntil = 0
+function makeSpace(warning, idle = false) {
+  const now = ctx.currentTime
+  if (!warning && now < warningUntil) return
+  if (warning) warningUntil = now + 0.46
+  for (const gain of pads) {
+    gain.cancelScheduledValues(now)
+    gain.setTargetAtTime(warning ? 0.33 : idle ? 0.74 : 0.67, now, idle ? 0.085 : 0.028)
+    gain.setTargetAtTime(1, now + (warning ? 0.46 : idle ? 0.71 : 0.23), 0.24)
+  }
 }
 
 // A voice uses either a swept oscillator or a moving filter over fresh noise.
@@ -326,8 +577,12 @@ function voice(type, f, to, vol, len, delay = 0, attack = 0.006, pan = 0, q = 1,
   param.exponentialRampToValueAtTime(to, at + len)
   g.gain.setValueAtTime(0.00001, at)
   g.gain.linearRampToValueAtTime(vol, at + attack)
+  // Give distant room sounds time to recede. Fast exponential decays turn
+  // slow changes of pressure into short weapon-like swishes.
+  const distant = category === 'ambience' && len > 1.35
+  if (distant) g.gain.exponentialRampToValueAtTime(vol * 0.15, at + len * 0.79)
   g.gain.exponentialRampToValueAtTime(0.00001, at + len)
-  route(g, pan, at, Math.min(len, attack + 0.08))
+  route(g, pan, at, distant ? len : Math.min(len, attack + 0.08))
   if (filtered) node.start(at, Math.random() * (3.9 - len))
   else node.start(at)
   node.stop(at + len + 0.01)
@@ -391,6 +646,20 @@ function swing(kind) {
     if (kind === 'rune' || kind === 'cleaver') thump(2250, 133, 0.26, 0.54, 0.12, 0.034)
   }
 }
+function wallStrike(kind) {
+  const at = 0.13
+  const heavy = swings[kind] === 'chop'
+  const fist = kind === 'fist'
+  // A dry stone crack and a few loose chips. Only metal rings back.
+  if (!sample('land', fist ? 0.41 : 0.68, at, 0, jitter(heavy ? 0.94 : 1.21), heavy ? crush : strike))
+    thump(3100, 164, 0.65, 0.24, at, 0.002)
+  if (!fist) {
+    thump(5800, 720, 0.49, 0.14, at, 0.002)
+    ring(jitter(heavy ? 705 : 1260), 0.132, at + 0.003, 0, 0.39)
+  }
+  for (const t of [0.045, 0.104, 0.19])
+    air(jitter(3600, 0.35), 1460, 0.085, 0.06, at + t, 0.002, jitter(0.17) * (t > 0.1 ? 1 : -1))
+}
 function drink(k) {
   const pitch = k === 'ether' ? 1.22 : k === 'vial' ? 0.86 : 1
   ring(1420 * pitch, 0.055, 0.019, 0.38, 0.29)
@@ -438,35 +707,62 @@ function electric() {
   air(4400, 450, 0.16, 0.89, 0.143, 0.011, -0.18)
 }
 function climb(e) {
-  air(270, 920, 0.27, 2.47, 0, 0.77, 0, 0.5, 490)
-  for (let i = 0; i < 8; i++) {
-    const at = 0.28 + 0.239 * i,
-      side = i % 2 ? -0.37 : 0.37
-    const pitch = (e.ascending ? 0.88 + i * 0.039 : 1.15 - i * 0.033) * jitter(1)
-    thump(1470, 180, 0.38, 0.22, at, 0.008, side)
-    tone(160 * pitch, 73, 0.175, 0.19, at, 0.005, side)
-    if (e.rope) {
-      air(720, 2100, 0.24, 0.28, at + 0.012, 0.045, side, 3)
-      air(233, 642, 0.28, 0.21, at + 0.055, 0.022, side, 8)
-    } else {
-      ring(346 * pitch, 0.073, at + 0.017, side, 0.24)
-      if (i % 3 === 1) air(266, 133, 0.51, 0.3, at + 0.02, 0.045, side, 12, 552)
+  if (!levels.steps || !levels.master) return
+  // Boots and rope tension sit behind the closer, alternating gloved hands.
+  if (
+    !e.final &&
+    !sample(e.rope ? 'rope' : 'stairs', e.rope ? 0.15 : 0.24, 0.16, 0, e.ascending ? 1.02 : 0.94)
+  )
+    air(270, 920, 0.24, 2.36, 0, 0.77, 0, 0.5, 490)
+  const grips = e.ascending ? [0.29, 0.64, 0.91, 1.16, 1.56, 1.88] : [0.32, 0.7, 0.97, 1.33, 1.59, 1.82]
+  for (const [i, time] of grips.entries()) {
+    if (e.final && time > 1) break
+    const side = (i % 2 ? -0.26 : 0.26) * (e.ascending ? 1 : -1)
+    const at = time + (Math.random() - 0.5) * 0.033
+    const pressure = jitter([1, 0.79, 0.91, 0.68, 1, 0.78][i], 0.12)
+    const pitch = jitter((e.ascending ? 0.94 + i * 0.024 : 1.06 - i * 0.025) * (e.rope ? 0.87 : 1), 0.055)
+    // Sleeve brush, palm, curled fingers, then the wood taking the load.
+    const leather = bank?.get(i % 2 ? 'leather-2' : 'leather')
+    if (leather) {
+      // Use only the first scuff, before the recorded second step.
+      const grip = ctx.createBufferSource()
+      grip.buffer = leather
+      grip.playbackRate.value = 1.26 * pitch
+      const g = ctx.createGain()
+      const start = ctx.currentTime + at
+      g.gain.setValueAtTime(0.39 * pressure, start)
+      g.gain.exponentialRampToValueAtTime(0.0001, start + 0.13)
+      grip.connect(g)
+      route(g, side, start, 0.13)
+      grip.start(start)
+      grip.stop(start + 0.13)
     }
+    air(770, 2300, 0.13 * pressure, 0.18, at - 0.095, 0.062, side, 1.2)
+    thump(2850, 350, 0.28 * pressure, 0.16, at, 0.003, side)
+    thump(1890, 360, 0.23 * pressure, 0.1, at + jitter(0.031, 0.28), 0.005, side)
+    tone(305 * pitch, 238 * pitch, 0.165 * pressure, 0.18, at, 0.004, side)
+    tone(724 * pitch, 635 * pitch, 0.095 * pressure, 0.14, at + 0.003, 0.002, side)
+    air(1980, 430, 0.32 * pressure, 0.23, at + 0.021, 0.055, side, 2.5)
+    if (i === 1 || i === 4) air(345, 184, 0.47, 0.31, at + 0.042, 0.068, side, 5, 457 * pitch)
   }
-  thump(900, 80, 0.58, 0.3, 2.18)
-  tone(114, 37, 0.26, 0.28, 2.18)
+  if (e.final) return
+  thump(900, 80, 0.48, 0.3, 2.14)
+  tone(114, 37, e.ascending ? 0.16 : 0.24, 0.28, 2.14)
 }
 export function previewVolume(key, listener) {
   if (key === 'music') return score?.preview(listener.depth ?? 0)
   const nearby = { x: listener.x + Math.sin(listener.yaw), z: listener.z - Math.cos(listener.yaw) }
   const clips = {
-    ambience: { type: 'ambience', depth: 1 },
-    calls: { type: 'idle', m: { ...nearby, kind: 'hound' } },
-    movement: { type: 'move', m: { ...nearby, kind: 'knight' } },
+    ambience:
+      rooms[listener.depth] && listener.depth
+        ? { type: 'ambience', depth: listener.depth }
+        : { type: 'crackle', m: nearby },
+    calls: { type: 'growl', m: { ...nearby, kind: 'hound' } },
+    movement: { type: 'move', m: { ...nearby, kind: 'moth' } },
     steps: { type: 'step', preview: true },
     combat: { type: 'swing', kind: 'sword' },
     spells: { type: 'cast', kind: 'bolt' },
-    items: { type: 'pickup', kind: 'gold' },
+    items: { type: 'open', kind: 'chest' },
     menus: { type: 'paper', opening: true },
   }
   if (clips[key]) sound(clips[key], listener)
@@ -474,15 +770,45 @@ export function previewVolume(key, listener) {
 export function sound(e, listener) {
   if (!ctx || muted) return
   // Voices connect synchronously here, even when their start time is delayed.
-  bus = buses[channel[e.type]]
+  category = channel[e.type]
+  bus = buses[category]
   if (!bus) return
+  if (
+    levels[category] &&
+    levels.master &&
+    (['idle', 'aim', 'growl', 'hurt', 'cast', 'shot', 'slain', 'enrage', 'crowned'].includes(e.type) ||
+      (e.type === 'hit' && !e.spell && !e.source))
+  )
+    makeSpace(e.type === 'aim' || e.type === 'growl', e.type === 'idle')
   const k = e.kind || e.o?.kind
   if (listener) orient(listener)
-  if (e.type === 'ambience') return ambience(e.depth)
-  if (e.type === 'crackle') return crackle(sourceAt(e, listener, 0.37))
+  if (e.type === 'ambience') {
+    if (levels.ambience && levels.master) ambience(e.depth, e.alternate)
+    return
+  }
+  if (e.type === 'crackle') {
+    const fire = sourceAt(e, listener, 0.37)
+    if (!sample('torch', 0.15, 0, fire, jitter(1))) crackle(fire)
+    return
+  }
   if (e.type === 'move') return footfalls(e, listener)
-  if (['idle', 'greet', 'attack', 'slain'].includes(e.type)) {
+  if (['idle', 'greet', 'attack', 'slain', 'growl'].includes(e.type)) {
+    const kind = k || e.m?.kind || 'hound'
+    const mix = e.aim?.rite ? undefined : creatureMix(kind, e)
+    // Early and crowned forms share recordings. Keep the early voice higher
+    // and let more of its original texture through the lower layer.
+    if (mix && listener?.early) {
+      mix.depth *= 0.7
+      mix.room *= 0.83
+      if (mix.punch) mix.punch *= 0.8
+    }
+    const location = listener && e.m ? sourceAt(e, listener, 0, mix?.room) : 0
+    if (kind === 'hound' && e.type === 'greet' && sample('hound-attack', 0.31, e.delay, location, 1.12))
+      return
+    if (kind === 'moth' && e.m && e.type !== 'slain') wingbeats.set(e.m, ctx.currentTime)
     if (e.aim?.rite) {
+      if (sample(e.aim.rite, e.escaped ? 0.52 : 0.87, e.contact, 0, 1, e.aim.rite === 'bind' ? burst : blast))
+        return
       const pitch = { fall: 96, tide: 62, bind: 196, charge: 48 }[e.aim.rite]
       if (e.aim.rite === 'charge' && e.escaped) {
         thump(680, 42, 0.88, 0.54, e.contact)
@@ -492,16 +818,42 @@ export function sound(e, listener) {
       thump(1680, pitch, 0.64, 0.59, e.contact)
       tone(pitch * 3, pitch * 0.6, 0.17, 0.64, e.contact, 0.012)
     }
-    const location = listener && e.m ? sourceAt(e, listener) : 0
-    creatureSound(k || e.m?.kind || 'hound', e.type, location, 1, e.delay)
+    if (e.type === 'growl' && sample('hound', 0.74, e.delay, location, jitter(1, 0.035))) return
+    if (e.aim && !e.aim.rite) sample(kind === 'moth' ? 'frost' : 'missile', 0.45, e.delay, location, 1, crack)
+    const dying = e.type === 'slain',
+      attack = e.type === 'attack'
+    const call = dying
+      ? kind + '-death'
+      : kind === 'moth'
+        ? 'moth'
+        : attack && kind === 'newt'
+          ? 'newt'
+          : kind + (attack ? '-attack' : '-idle')
+    const level = mix?.volume ?? (attack || dying ? 0.49 : e.type === 'idle' ? 0.25 : 0.36)
+    // Give the blow a little space before the death sound.
+    if (
+      sample(
+        call,
+        level,
+        (e.delay ?? 0) + (dying ? 0.085 : 0),
+        location,
+        jitter(kind === 'goblin' ? 0.86 : mix?.breath ? 0.84 : mix?.contact != null ? 0.9 : 1) *
+          (listener?.early ? 1.1 : 1),
+        kind === 'hound' && attack ? crack : mix
+      )
+    )
+      return
+    creatureSound(kind, e.type, location, 1, e.delay)
     return
   }
   switch (e.type) {
     case 'peal':
+      if (sample('peal', 0.38, 0, e.pan, e.pitch / 220)) break
       ring(e.pitch, 0.124, 0, e.pan, 2.95)
       ring(e.pitch * 0.5, 0.082, 0.04, e.pan, 2.45)
       break
     case 'study': {
+      if (sample('study', 0.52)) break
       const root = {
         book: 392,
         emberBook: 220,
@@ -519,20 +871,40 @@ export function sound(e, listener) {
       break
     }
     case 'paper':
+      if (sample('page', 0.29, 0, e.opening ? [-0.18, 0.18] : [0.18, -0.18], e.opening ? 1 : 1.23)) break
       return parchment(e.opening)
     case 'aim':
+      if (sample(e.m?.aim?.rite ? 'royal' : 'aim', 0.72, 0, 0, jitter(1, 0.035))) {
+        // A stable pitch identifies warnings even when the mechanical take changes.
+        ring({ fall: 147, tide: 110, bind: 185, charge: 82 }[e.m?.aim?.rite] ?? 580, 0.076, 0.04, 0, 0.56)
+        break
+      }
       if (e.m?.aim?.rite)
         ring({ fall: 147, tide: 110, bind: 185, charge: 82 }[e.m.aim.rite], 0.126, 0, 0, 1.35)
       air(520, 2400, 0.24, 0.26, 0, 0.093)
       tone(260, 580, 0.075, 0.31, 0, 0.102)
       break
     case 'start':
+      if (sample('start', 0.49)) break
       for (const [i, f] of [147, 220, 294, 349, 440].entries()) ring(f, 0.071, i * 0.085, 0, 1.72)
       break
     case 'step': {
-      if (e.dodge) air(1800, 120, 0.31, 0.3, 0, 0.03)
       const side = (e.preview ? 0 : step++) % 2 ? -0.16 : 0.16
       const pace = jitter(1, 0.09)
+      if (e.dodge) {
+        if (sample('dodge', 0.76, 0.035, [-0.21, 0.21], jitter(1, 0.04))) {
+          air(970, 140, 0.28, 0.34, 0, 0.065)
+          tone(108, 44, 0.18, 0.24, 0.15, 0.008)
+          break
+        }
+        air(1800, 120, 0.31, 0.3, 0, 0.03)
+        thump(592, 94, 0.49, 0.175, 0.151, 0.009, 0)
+        air(2160, 430, 0.18, 0.163, 0.212, 0.021)
+      }
+      if (sample('boot', 0.39, 0.04, side, pace)) {
+        if (lastDepth === 5) sample('splash', 0.17, 0.085, side, pace)
+        break
+      }
       // Leather heel, the softer toe, and a few grains sliding under the sole.
       thump(850 * pace, 135, 0.51, 0.157, 0.052, 0.004, side)
       air(166 * pace, 101, 0.31, 0.218, 0.057, 0.018, side, 2.4)
@@ -543,12 +915,21 @@ export function sound(e, listener) {
       break
     }
     case 'jump':
+      if (sample('land', 0.61, 0.48, 0, jitter(1))) {
+        air(320, 1480, 0.16, 0.32, 0, 0.053)
+        break
+      }
       air(320, 1480, 0.28, 0.32, 0, 0.053)
       tone(133, 43, 0.31, 0.23, 0.48)
       thump(1680, 190, 0.51, 0.28, 0.48)
       break
     case 'shot': {
       const pitch = k === 'yew' ? 142 : k === 'emberbow' ? 244 : 193
+      if (sample('bow', 0.78, 0.16, [0.21, -0.14], jitter(1 + (pitch - 193) / 420, 0.035), sweep)) {
+        tone(pitch * 1.7, pitch, 0.16, 0.25, 0.16, 0.003)
+        if (e.burning) air(750, 165, 0.56, 0.45, e.contact, 0.013)
+        break
+      }
       air(580, 1670, 0.22, 0.145, 0, 0.055)
       tone(pitch * 0.51, pitch, 0.11, 0.15, 0, 0.08)
       thump(3200, 312, 0.51, 0.098, 0.16)
@@ -557,16 +938,33 @@ export function sound(e, listener) {
       if (e.burning) air(750, 165, 0.56, 0.45, e.contact, 0.013)
       break
     }
-    case 'swing':
-      swing(k)
+    case 'swing': {
+      const weapon = swings[k]
+      const speed =
+        { maul: 0.77, axe: 0.87, reaper: 0.9, rune: 0.88, needle: 1.2, saber: 1.13, rapier: 1.14 }[k] ?? 1
+      if (!sample(weapon, 0.62, 0, [0.4, -0.38], jitter(speed), sweep)) swing(k)
+      if (e.wall) wallStrike(k)
       break
+    }
     case 'hit': {
       if (e.spell) break
       const at = e.delay ?? 0.13,
         kind = e.m.kind
-      const metal = ['knight', 'king', 'furnace'].includes(kind)
+      const metal = ['knight', 'king', 'furnace', 'sentinel'].includes(kind)
       const shell = ['bones', 'spider', 'scorpion'].includes(kind)
       const weight = e.source ? 0.57 : Math.min(1.14, 0.71 + (e.n ?? 5) * 0.042)
+      const impact = e.source
+        ? 'bite'
+        : metal
+          ? 'steel'
+          : ['yew', 'emberbow', 'briar'].includes(e.effect)
+            ? 'arrowhit'
+            : shell
+              ? 'shell'
+              : 'flesh'
+      const weapon = swings[e.effect]
+      const mix = weapon === 'chop' ? crush : weapon === 'thrust' || impact === 'arrowhit' ? pierce : strike
+      if (sample(impact, 0.79 * weight, at, 0, jitter(1), mix)) break
       tone(jitter(metal ? 149 : 178), 44, 0.39 * weight, 0.182, at)
       thump(3850, 160, 0.58 * weight, 0.29, at, 0.003)
       if (metal) {
@@ -580,14 +978,27 @@ export function sound(e, listener) {
       break
     }
     case 'hurt':
+      if (sample('hurt', 0.54, e.delay ?? 0.16, 0, jitter(1), strike)) break
       tone(106, 29, 0.37, 0.4, e.delay ?? 0.16)
       air(380, 154, 0.56, 0.37, e.delay ?? 0.158, 0.007, 0, 2)
       break
     case 'equip':
+      if (sample('equip', 0.43, 0, 0, jitter(1))) break
       air(1350, 4900, 0.19, 0.35, 0.05, 0.13, [0.36, -0.21], 2, 3300)
       ring(k === 'saber' ? 1548 : k === 'axe' ? 566 : 947, 0.094, 0.22, 0.18, 0.88)
       break
     case 'pickup':
+      if (k === 'crown') break
+      if (
+        sample(
+          !k || k === 'gold' ? 'gold' : ['heal', 'ether', 'vial'].includes(k) ? 'glass' : 'pickup',
+          0.39,
+          0,
+          0,
+          jitter(1)
+        )
+      )
+        break
       if (['sword', 'axe', 'saber', 'rune'].includes(k)) break
       if (k === 'gold' || !k)
         for (let i = 0; i < 4; i++) ring(jitter(1860, 0.28), 0.057, i * 0.052, Math.sin(i) * 0.34, 0.35)
@@ -595,6 +1006,16 @@ export function sound(e, listener) {
       else air(1710, 690, 0.24, 0.32, 0.02, 0.058)
       break
     case 'use':
+      if (
+        sample(
+          e.action === 'eat' ? 'eat' : e.action === 'drink' ? 'drink' : k === 'wind' ? 'wind' : 'scroll',
+          0.5,
+          0,
+          0,
+          jitter(1, 0.04)
+        )
+      )
+        break
       if (k === 'mirror') for (const [i, f] of [587, 880, 1174].entries()) ring(f, 0.064, i * 0.09)
       if (k === 'wind') air(240, 4200, 0.52, 0.78, 0, 0.24)
       if (e.action === 'drink') return drink(k)
@@ -605,7 +1026,26 @@ export function sound(e, listener) {
         ring(1180, 0.053, 0.28)
       }
       break
-    case 'cast':
+    case 'cast': {
+      const power = {
+        bolt: 0.53,
+        storm: 0.89,
+        fireball: 0.84,
+        ice: 0.74,
+        shard: 0.65,
+        lance: 0.73,
+        siphon: 0.6,
+        aegis: 0.5,
+        healing: 0.52,
+        teleport: 0.58,
+        bell: 0.62,
+        wand: 0.55,
+      }
+      if (
+        power[k] &&
+        sample(k, power[k], k === 'bolt' || k === 'storm' ? 0.12 : 0, 0, jitter(1, 0.052), spellMix[k])
+      )
+        break
       if (k === 'aegis' || k === 'lance' || k === 'siphon') {
         const root = { aegis: 740, lance: 494, siphon: 196 }[k]
         const end = k === 'siphon' ? 74 : root * 2
@@ -647,7 +1087,14 @@ export function sound(e, listener) {
         thump(940, 81, 0.65, 0.89, 0.12)
       }
       break
+    }
     case 'open':
+      if (k === 'door' && sample('door', 0.57, 0, 0, jitter(1))) break
+      if (k === 'chest' && sample('chest', 0.85)) {
+        ring(588, 0.048, 0.56)
+        ring(882, 0.04, 0.7)
+        break
+      }
       if (k === 'chest') {
         thump(2900, 373, 0.47, 0.16)
         ring(1430, 0.087, 0.018)
@@ -670,18 +1117,22 @@ export function sound(e, listener) {
       climb(e)
       break
     case 'crowned':
+      if (sample('crowned', 0.77)) break
       for (const [i, f] of [147, 220, 294, 349, 440, 587].entries()) ring(f, 0.116, i * 0.121, 0, 2.1)
       break
     case 'enrage':
+      if (sample('brass', 0.73)) break
       thump(820, 54, 0.68, 1.15)
       for (const f of [98, 147, 202]) ring(f, 0.075, 0.06, 0, 1.8)
       break
     case 'blessing':
+      if (sample('blessing', 0.57)) break
       air(430, 3700, 0.23, 1.54, 0, 0.72, [-0.5, 0.5])
       for (const [i, f] of [220, 330, 440, 554, 659, 880, 1109, 1318].entries())
         ring(f, 0.092, i * 0.139, 0.38 * Math.sin(i * 2), 1.65)
       break
     case 'level':
+      if (sample('level', 0.52, 0.25)) break
       for (const [i, f] of [294, 440, 587, 740].entries()) ring(f, 0.126, i * 0.095, 0, 1.12)
   }
 }
@@ -756,7 +1207,8 @@ function creatureSound(kind, event, pan, gain, delay) {
     )
   switch (kind) {
     case 'puff':
-      for (let i = 0; i < 4; i++) chirp(220 + i * 53, dying ? 74 : 790, 0.134, 0.145, i * 0.108)
+      growl(103, 392, 0.48, 0.47)
+      for (const t of [0.013, 0.092, 0.21, 0.256]) hiss(jitter(937, 0.45), 193, 0.37, 0.101, t, 3.5)
       hiss(1400, 210, 0.31, 0.49)
       break
     case 'sentinel':
@@ -796,8 +1248,8 @@ function creatureSound(kind, event, pan, gain, delay) {
       break
     case 'moth':
       for (let i = 0; i < 4; i++) {
-        ring([1234, 1848, 2023, 2642][dying ? 3 - i : i] * rate, 0.061 * amp, d + i * 0.049, pan, 0.498)
-        hiss(4120, 1180, 0.127, 0.199, i * 0.06)
+        ring([1127, 1144, 562, 1581][i] * rate, 0.039 * amp, d + i * 0.023, pan, 0.618)
+        hiss(jitter(3570, 0.25), 670, 0.29, 0.175, i * 0.073)
       }
       break
     case 'angler':
@@ -834,11 +1286,12 @@ function creatureSound(kind, event, pan, gain, delay) {
       break
     case 'newt':
       for (let i = 0; i < (dying ? 4 : 2); i++) {
-        const hz = dying ? 839 - i * 124 : 586 + i * 232
-        chirp(hz, hz * 0.45, 0.116, 0.19, i * 0.104, hz * 1.49)
+        const hz = jitter(dying ? 492 - i * 83 : 364 - i * 79, 0.092)
+        chirp(hz, hz * 0.45, 0.059, 0.19, i * 0.104, hz * 1.18)
         hiss(hz * 2.4, hz * 0.6, 0.25, 0.174, i * 0.104, 4)
       }
-      growl(253, 1050, 0.24, 0.284)
+      growl(137, 694, 0.51, dying ? 0.54 : 0.329)
+      hiss(3650, 920, 0.31, 0.393, 0.067)
       break
     case 'hound':
       growl(184, 636, 0.71, attack ? 0.275 : 0.398)
@@ -884,7 +1337,9 @@ function creatureSound(kind, event, pan, gain, delay) {
 // One gait cycle per tile. Keep the principal foot plants between the
 // player's heel and the next step. Wings and drifting cloth use longer swells.
 function footfalls(e, listener) {
+  if (!levels.movement || !levels.master) return
   const k = e.m.kind
+  if (k === 'moth' && ctx.currentTime - wingbeats.get(e.m) < 0.18) return
   const flying = [
     'bat',
     'moth',
@@ -897,16 +1352,43 @@ function footfalls(e, listener) {
     'wasp',
     'ray',
   ].includes(k)
-  const bus = sourceAt(e, listener, flying ? 0 : -0.5)
+  const armor = creatureWeight[k]?.metal
+  const drifting = k === 'wraith' || k === 'oracle' || k === 'mask'
+  const bus = sourceAt(e, listener, flying ? 0 : -0.5, armor || drifting ? 1.62 : 1.2)
   const offset = e.delay ?? 0,
-    weight = e.volume ?? 1,
-    pitch = jitter(1, 0.105)
+    pitch = jitter(listener.early ? 1.1 : 1, 0.105)
+  let weight = e.volume ?? 1
+  const level =
+    { hound: 0.19, moth: 0.39, ray: 0.46, wasp: 0.39, king: 0.69, spider: 0.78, scorpion: 0.75 }[k] ?? 0.56
+  const rate =
+    {
+      king: 0.7,
+      knight: 0.88,
+      furnace: 0.83,
+      sentinel: 0.92,
+      scorpion: 0.78,
+      puff: 0.85,
+      angler: 0.91,
+      wraith: 0.77,
+      oracle: 0.89,
+    }[k] ?? 1.1
+  const recorded = sample(strides[k], level * weight, offset, bus, pitch * rate)
+  if (recorded && k === 'hound') return
+  // A close recording supplies the texture. Keep some of each gait's
+  // midrange rhythm audible after the corridor has filtered out the highs.
+  if (recorded) weight *= strides[k] === 'skitter' ? 1.22 : drifting ? 0.96 : armor ? 0.72 : 0.42
   const tap = (freq, vol, t, len = 0.12) =>
     thump(freq * pitch, 185, vol * weight, len, offset + t, 0.003, bus)
   const swish = (freq, to, vol, t, len, rise = 0.007, q = 1.5) =>
     air(freq * pitch, to, vol * weight, len, offset + t, rise, bus, q)
   const note = (freq, to, vol, t, len, rise = 0.004) =>
     tone(freq * pitch, to * pitch, vol * weight, len, offset + t, rise, bus)
+  if (armor) {
+    const f = creatureWeight[k].pitch
+    const plant = k === 'sentinel' ? 0.13 : 0.085
+    note(f, f * 0.48, k === 'king' ? 0.33 : listener.early ? 0.17 : 0.24, plant, 0.39, 0.012)
+    swish(f * 5, f * 1.6, 0.68, plant, 0.36, 0.012, 1.3)
+  }
   switch (k) {
     case 'puff':
       swish(514, 1842, 0.278, 0.05, 0.29, 0.066)
@@ -976,10 +1458,9 @@ function footfalls(e, listener) {
           swish(2930, 870, 0.096, t + 0.008, 0.065, 0.002)
         } else {
           tap(2290, 0.233, t, 0.078)
-          note(347, 947, 0.068, t + 0.005, 0.05)
+          swish(jitter(1940, 0.38), 380, 0.17, t + 0.005, 0.064, 0.003, 2.8)
         }
       }
-      if (k === 'hound') note(1710, 1682, 0.029, 0.145, 0.17)
       break
     case 'bat':
     case 'moth':
@@ -1020,9 +1501,17 @@ function crackle(bus) {
 }
 
 // Intermittent room sounds are intentionally distinct from walking rhythms.
-function ambience(depth) {
+function ambience(depth, alternate = false) {
   const pan = (Math.random() < 0.5 ? -1 : 1) * (0.22 + Math.random() * 0.49)
   const drift = [pan, -pan * 0.44]
+  // A distant resonance that blooms slowly, leaving the sharp attacks for
+  // threats. The two sides drift apart in pitch as the sound dies away.
+  const swell = (hz, end, volume, length = 3.4) => {
+    const f = jitter(hz, 0.018)
+    tone(f, end, volume, length, 0, length * 0.31, drift)
+    tone(f * 1.006, end * 0.967, volume * 0.71, length, 0.11, length * 0.39, -pan)
+    air(f * 2.5, end * 2, volume * 3.4, length, 0.04, length * 0.36, pan, 6, f * 3.1)
+  }
   const drop = (at, f) => {
     tone(f, f * 2.24, 0.051, 0.16, at, 0.008, pan)
     air(2740, 760, 0.084, 0.19, at, 0.004, pan)
@@ -1030,59 +1519,91 @@ function ambience(depth) {
   }
   switch (depth) {
     case 1: // Condensation under the stone arches.
-      drop(0, jitter(682, 0.39))
-      if (Math.random() < 0.6) drop(0.35 + Math.random() * 0.47, jitter(557))
-      air(276, 584, 0.086, 2.16, 0, 0.71, drift, 4)
+      if (alternate) drop(0.35 + Math.random() * 0.47, jitter(557))
+      air(276, 584, 0.084, 2.86, 0, 0.91, drift, 4, 425)
+      air(890, 210, 0.059, 2.35, 0.32, 0.79, -pan, 2)
       break
     case 2: // A trickle of loose salt and grit.
-      air(3170, 1170, 0.079, 1.42, 0, 0.31, drift)
+      if (alternate) {
+        swell(165, 145, 0.018)
+        air(1180, 426, 0.061, 2.84, 0.24, 0.57, drift, 3)
+        break
+      }
+      air(3170, 1170, 0.042, 1.42, 0, 0.31, drift)
       for (let i = 0; i < 14; i++)
         thump(jitter(4600, 0.41), 940, 0.055, 0.064, Math.random() ** 2 * 0.97, 0.002, pan)
       break
     case 3: // A cooling anvil, then steam from the pipes.
-      ring(jitter(288), 0.039, 0, pan, 1.56)
-      air(380, 3100, 0.124, 1.72, 0.18, 0.21, drift, 2)
-      air(1710, 670, 0.098, 1.39, 0.19, 0.38, pan, 3)
+      if (alternate) swell(111, 86, 0.026, 2.9)
+      else {
+        ring(jitter(221), 0.054, 0, pan, 2.52)
+        ring(jitter(219), 0.017, 0.23, -pan, 1.89)
+        break
+      }
+      air(380, 3100, 0.083, 1.72, 0.18, 0.21, drift, 2)
+      air(1710, 670, 0.056, 1.39, 0.19, 0.38, pan, 3)
       break
     case 4: // Tension travelling through a sheet of ice.
-      for (const f of [476, 709, 1431]) tone(f, jitter(f * 0.73), 0.022, 1.83, 0, 0.363, drift)
-      air(5920, 1040, 0.127, 0.31, 0.48, 0.004, pan)
-      ring(jitter(1270), 0.019, 0.493, -pan, 1.07)
-      break
-    case 5:
-      air(970, 241, 0.166, 2.35, 0, 0.59, drift)
-      for (let i = 0; i < 4; i++) drop(Math.random() * 1.56, jitter(286, 0.48))
-      break
-    case 6: // A pocket of gas vents under the coals.
-      air(125, 372, 0.22, 2.41, 0, 0.44, drift, 1)
-      for (let i = 0; i < 6; i++) thump(jitter(945, 0.59), 72, 0.16, 0.26, Math.random() * 1.13, 0.006, pan)
-      break
-    case 7:
-      for (const f of [293.66, 440, 554.36])
-        tone(f, jitter(f, 0.013), 0.021, 2.48, Math.random() * 0.4, 0.66, drift)
-      air(2210, 618, 0.082, 1.67, 0.33, 0.52, -pan, 4)
-      break
-    case 9:
-      for (const t of [0, 0.128, 0.326, 1.012]) drop(t, jitter(244, 0.36))
-      air(762, 278, 0.14, 2.14, 0, 0.46, drift)
-      break
-    case 10:
-      for (let i = 0; i < 5; i++) {
-        thump(2180, 266, 0.144, 0.086, i * 0.51, 0.007, pan)
-        ring(i % 2 ? 482 : 734, 0.034, i * 0.51, pan, 0.216)
+      swell(alternate ? 437 : 326, alternate ? 465 : 272, 0.018)
+      if (!alternate) {
+        air(5920, 1040, 0.127, 0.31, 0.81, 0.004, pan)
+        ring(jitter(1270), 0.019, 0.823, -pan, 1.07)
       }
       break
-    case 11:
-      for (const f of [109, 111, 221, 332]) tone(f, f * 1.13, 0.019, 2.6, 0, 0.67, drift)
-      air(1480, 277, 0.122, 1.84, 0, 0.42, drift)
+    case 5: // The abbey bell heard through flooded stone.
+      if (!alternate) {
+        for (const f of [131, 132.1, 261, 353, 565]) tone(f, f * 0.967, 0.024, 3.72, 0.12, 0.14, pan)
+      } else swell(174, 121, 0.023)
+      air(970, 241, 0.065, 2.35, 0, 0.59, drift)
       break
-    case 12:
-      for (const f of [138.6, 207.65, 277.2]) tone(f * 1.53, f, 0.026, 2.87, 0, 0.87, drift)
-      air(342, 1750, 0.143, 2.7, 0, 0.92, drift)
+    case 6: // A pocket of gas vents under the coals.
+      if (alternate) {
+        air(125, 372, 0.142, 3.21, 0, 0.74, drift, 1, 823)
+        break
+      }
+      thump(410, 54, 0.35, 2.06, 0.21, 0.26, -pan)
+      for (let i = 0; i < 12; i++)
+        thump(jitter(3260, 0.59), 640, 0.064, 0.097, Math.random() ** 2 * 1.73, 0.004, pan)
       break
-    case 8: // A distant bell and its slowly beating partials.
-      for (const f of [97.7, 98.3, 198, 279, 413]) tone(f, f * 0.997, 0.017, 3.41, 0, 0.06, pan)
-      air(354, 105, 0.193, 2.4, 0.19, 0.78, drift)
+    case 7: // A court choir slowly slipping out of tune.
+      swell(alternate ? 208 : 156, alternate ? 196 : 164, 0.024, 3.78)
+      for (const f of [311, 415, 622])
+        tone(f, jitter(f, 0.031), 0.014, 3.28, Math.random() * 0.4, 1.26, drift)
+      air(2210, 618, 0.056, 1.67, 0.33, 0.52, -pan, 4)
+      break
+    case 9: // Wet spore sacs swell and vent in uneven waves.
+      if (alternate) {
+        for (let i = 0; i < 4; i++) drop(Math.random() ** 2 * 1.3, jitter(328, 0.36))
+        air(2350, 560, 0.085, 1.68, 0.92, 0.13, -pan)
+      } else {
+        air(222, 278, 0.14, 2.74, 0, 0.88, drift, 2, 1070)
+        throat(58, 73, 39, 284, 2.43, 0.16, 0.1, -pan)
+      }
+      break
+    case 10: // A massive winding gear beneath the ticking escapement.
+      swell(123, alternate ? 72 : 158, 0.028)
+      if (alternate) break
+      for (const t of [0, 0.09, 0.19, 0.32, 0.49, 0.73]) {
+        thump(1430, 218, 0.159, 0.122, 0.62 + t, 0.006, pan)
+        tone(329, 278, 0.035, 0.172, 0.62 + t, 0.008, pan)
+      }
+      break
+    case 11: // The colony hums as one behind the amber walls.
+      for (const f of [109, 111, 221, 332, 439, 443])
+        tone(f, f * (alternate ? 0.93 : 1.09), 0.016, 3.7, Math.random() * 0.23, 1.39, drift)
+      air(1480, 277, 0.061, 2.84, 0, 0.62, drift)
+      break
+    case 12: // A call from below the water, answered from farther away.
+      swell(alternate ? 104 : 208, alternate ? 158 : 89, 0.032, 3.8)
+      air(342, 1250, 0.052, 2.7, 0, 0.92, drift)
+      tone(275, 124, 0.022, 2.49, 0.86, 0.96, -pan, 1, 347)
+      break
+    case 8: // The throne's cracked funeral bell and its dissonant aftertone.
+      if (!alternate) {
+        for (const f of [73.4, 74.9, 148, 207.65, 323, 495]) tone(f, f * 0.994, 0.026, 4.13, 0, 0.047, pan)
+        ring(293.6, 0.042, 0.12, -pan, 3.67)
+      } else swell(147, 103.82, 0.033, 3.76)
+      air(354, 105, 0.078, 3.13, 0.19, 0.78, drift)
       break
   }
 }

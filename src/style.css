@@ -19,6 +19,7 @@ body {
   overflow: hidden;
 }
 #world,
+.title-fade,
 #shade,
 #hud {
   position: fixed;
@@ -31,9 +32,11 @@ body.climbing #hud,
 body.climbing #notices {
   visibility: hidden;
 }
-#world {
+#world,
+.title-fade {
   image-rendering: pixelated;
 }
+.title-fade,
 #shade,
 #hud {
   pointer-events: none;
@@ -93,6 +96,8 @@ label,
   color: var(--gold);
 }
 #hud .vitals {
+  display: grid;
+  grid-template-columns: auto auto;
   transform: scale(0.8);
   transform-origin: bottom left;
 }
@@ -362,10 +367,71 @@ label,
   padding: 1px;
   border-color: #775333;
 }
+.combat-status {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 3px 5px;
+  width: 0;
+  min-width: 100%;
+  min-height: 24px;
+  margin: 2px 0 -11px;
+  font:
+    18px/1 'Jersey 15',
+    serif;
+}
+.effect-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px 1px 2px;
+  color: var(--gold);
+  background: #110e0ee6;
+  border-bottom: 2px solid currentColor;
+}
+.effect-meter img {
+  width: 20px;
+  height: 20px;
+  image-rendering: pixelated;
+}
+.effect-meter.aegis {
+  color: #7fffe2;
+}
+.effect-meter.haste {
+  color: #87dfff;
+}
+.effect-meter.poison {
+  color: #c0ee74;
+}
+.effect-meter b {
+  font-weight: 400;
+  padding-right: 4px;
+  border-right: 1px solid #7fffe266;
+}
+.effect-meter small {
+  color: #ffefd0;
+  font-size: 16px;
+}
+.combat-status:has(.effect-meter ~ .effect-meter) .effect-meter > span,
+.combat-status:has(.effect-meter) .dodge-meter small span {
+  display: none;
+}
+@media (max-width: 830px), (pointer: coarse) {
+  .effect-meter > span {
+    font-size: 16px;
+  }
+  .combat-status {
+    gap: 3px;
+  }
+}
+@media (pointer: coarse) and (orientation: landscape) {
+  .effect-meter > span {
+    display: none;
+  }
+}
 .dodge-meter {
-  position: absolute;
-  top: calc(100% + 2px);
-  left: 12px;
   display: flex;
   gap: 3px;
   align-items: center;
@@ -1146,10 +1212,14 @@ input {
   }
   .touch {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 4px;
     right: var(--margin);
     bottom: calc(var(--margin) + var(--map-size) + 24px);
+  }
+  .touch [data-do='left'],
+  .touch [data-do='interact'] {
+    grid-column: 2;
   }
   .touch button {
     background: #15100fcc;
@@ -1316,6 +1386,15 @@ input {
   gap: clamp(24px, 5.6dvh, 78px);
   padding: 3dvh 0;
   text-align: center;
+}
+.encounter {
+  position: absolute;
+  inset: 12dvh 4% 9dvh 53%;
+  touch-action: none;
+  cursor: default;
+}
+.encounter:focus-visible {
+  outline: 1px solid var(--gold);
 }
 .game-version {
   position: absolute;
@@ -1507,9 +1586,14 @@ input {
   }
   .splash {
     width: 100%;
-    min-height: 96dvh;
-    justify-content: space-between;
-    padding-block: 2.5dvh max(30px, 2.5dvh);
+    height: 100dvh;
+    gap: 1.4dvh;
+    padding-block: 2.5dvh max(32px, 4.5dvh);
+  }
+  .encounter {
+    position: static;
+    width: 92%;
+    flex: 1;
   }
   .game-version {
     right: 0;
@@ -1517,24 +1601,25 @@ input {
     bottom: 1dvh;
   }
   .title-art {
-    width: min(91vw, 70dvh);
+    width: min(91vw, 54dvh);
   }
   .saveinfo {
     padding: 5px 2px;
     font-size: clamp(11px, 3.3vw, 14px);
   }
   .insignia img {
-    width: min(18%, 9dvh);
+    width: min(18%, 7.5dvh);
   }
   .subtitle .gild {
     width: 68%;
   }
   .choices {
+    order: 1;
     width: min(84%, 400px);
-    --row: clamp(36px, 5.55dvh, 58px);
+    --row: clamp(30px, 5.55dvh, 58px);
   }
 }
-@media (max-height: 560px) and (orientation: landscape) {
+@media (max-height: 560px) and (aspect-ratio > 11/10) {
   .insignia {
     display: none;
   }
@@ -2040,6 +2125,33 @@ input {
   background: linear-gradient(90deg, transparent, #120b09ea 18% 82%, transparent);
   border-block: 1px solid;
   border-image: linear-gradient(90deg, transparent, #ca9456 30% 70%, transparent) 1;
+}
+.opening-chest :is(#reticle, #target, #compass) {
+  visibility: hidden;
+}
+.opening-chest #prompt {
+  top: 7%;
+  bottom: auto;
+  color: #ffe49b;
+  font:
+    clamp(18px, 2.2vw, 32px)/1 'Jersey 15',
+    serif;
+  white-space: nowrap;
+  padding: 6px 38px;
+  animation: show-loot 0.17s 0.59s both;
+}
+@media (max-aspect-ratio: 1/1) {
+  .opening-chest #prompt {
+    top: 21%;
+  }
+}
+@keyframes show-loot {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 #target:not(:empty),
 .sovereign {

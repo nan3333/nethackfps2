@@ -2,14 +2,14 @@
 // semitones above the tonic, times are measured in beats.
 const scores = [
   // Menu, Undercroft, Salt Catacombs, Forge, Chapel, Abbey, Pits, Court, Throne, Gardens, Vault, Hive, Sea, victory
-  [50, 61, 'lute', [0, -5, -2, -7], [12, 19, 22, 19, 17, 15, 14, 12]],
-  [45, 56, 'lute', [0, -2, -5, -7], [12, 19, 15, 14, 7, 10, 14, 12]],
+  [41, 55, 'bell', [0, 0, 1, -2], [12, 13, 7, 6, 13, 12, 8, 7]],
+  [40, 51, 'lute', [0, -2, 1, 0], [12, 7, 8, 6, 13, 7, 6, 12]],
   [41, 47, 'reed', [0, -7, -2, 1], [12, 13, 7, 8, 5, 7, 13, 12]],
   [38, 82, 'iron', [0, 0, 3, -2], [12, 7, 10, 12, 15, 19, 17, 10]],
-  [50, 53, 'glass', [0, -5, -2, -7], [19, 26, 22, 24, 19, 17, 14, 17]],
+  [43, 49, 'glass', [0, -5, 1, -2], [19, 13, 12, 15, 13, 7, 6, 12]],
   [43, 49, 'tide', [0, -5, 3, -2], [12, 15, 19, 17, 22, 19, 14, 10]],
   [36, 76, 'drum', [0, 1, 0, -5], [7, 12, 13, 7, 10, 6, 5, 7]],
-  [48, 57, 'harp', [0, -4, -7, -2], [16, 19, 23, 21, 19, 14, 12, 11]],
+  [42, 54, 'harp', [0, 1, -5, -2], [15, 13, 19, 18, 13, 7, 12, 11]],
   [38, 50, 'bell', [0, -5, 1, -2], [12, 19, 13, 12, 10, 7, 6, 12]],
   [46, 54, 'reed', [0, 5, -2, 3], [15, 19, 22, 17, 13, 12, 10, 7]],
   [47, 90, 'iron', [0, 7, 3, -2], [12, 19, 22, 26, 18, 15, 14, 11]],
@@ -109,7 +109,11 @@ function bar(ctx, output, depth, index, time, mood, bpm) {
   const sound = (when, key, beats, vol, pan, instrument = voice) =>
     note(ctx, output, time + when * beat, key, beats * beat, vol, pan, instrument)
   sound(0, base, 5.6, 0.033, -0.18, 'strings')
-  sound(0.35, base + 7, 4.85, 0.019, 0.32, 'strings')
+  // Keep a low pedal tone under the shifting harmony. Let a minor second
+  // or tritone hang in the last bars, then clear it for the town bells.
+  if (!bright) sound(0, root - 5, 6.25, 0.016, 0.08, 'strings')
+  const interval = bright || i === 0 ? 7 : i === 2 ? 13 : 6
+  sound(0.35, base + interval, 4.85, bright ? 0.019 : 0.014, 0.32, 'strings')
   const a = root + phrase[i * 2],
     b = root + phrase[i * 2 + 1]
   const lead = bright ? 0.065 : 0.033
@@ -127,10 +131,18 @@ function bar(ctx, output, depth, index, time, mood, bpm) {
       beat,
       chase || duel
     )
-  if (variation === 1 || bright) sound(3, b + 12, 1.8, lead * 0.36, 0.06, bright ? 'glass' : 'lute')
+  if (variation === 1 || bright)
+    sound(3, b + (bright ? 12 : -12), 1.8, lead * 0.36, 0.06, bright ? 'glass' : 'reed')
   if (voice === 'harp' || voice === 'tide' || bright) {
     for (let j = 0; j < 4; j++)
-      sound(0.5 + j, base + [12, 19, 24, 19][j], 1.45, 0.016, 0.21 - j * 0.13, 'lute')
+      sound(
+        0.5 + j,
+        base + (bright ? [12, 19, 24, 19] : [7, 12, 13, 6])[j],
+        1.45,
+        0.016,
+        0.21 - j * 0.13,
+        'lute'
+      )
   }
   if (voice === 'iron' || voice === 'drum' || voice === 'bell') {
     for (const t of voice === 'bell' ? [0] : [0, 1.5, 3]) sound(t, base, 0.86, t ? 0.025 : 0.044, 0, 'drum')
@@ -165,29 +177,68 @@ export function createScore(ctx, bus) {
     return g
   }
   return {
-    play(depth, quiet = false, mood, run) {
+    play(depth, quiet = false, mood, run, clip) {
       const now = ctx.currentTime
       const bpm = depth == null ? null : scoreTempo(depth, mood, run)
-      if (current?.depth !== depth || current?.mood !== mood || current?.bpm !== bpm) {
-        if (current) current.output.gain.setTargetAtTime(0, now, mood === 'escape' ? 0.15 : 0.36)
+      // Carry the chase across floors without restarting its intro.
+      if (clip && mood === 'escape' && current?.clip === clip && current.bpm !== bpm) {
+        current.source.playbackRate.setTargetAtTime(bpm / 148, now, 0.45)
+        current.depth = depth
+        current.bpm = bpm
+      }
+      if (
+        current?.depth !== depth ||
+        current?.mood !== mood ||
+        current?.bpm !== bpm ||
+        current?.clip !== clip
+      ) {
+        if (current) {
+          current.output.gain.cancelScheduledValues(now)
+          current.output.gain.setTargetAtTime(0, now, mood ? 0.12 : 0.24)
+          current.source?.stop(now + 2)
+        }
         current = null
         if (depth == null) return
-        const output = line()
+        const output = clip ? ctx.createGain() : line()
+        // Recorded music already has a room sound. Keep it out of dungeon reverb.
+        if (clip) output.connect(bus.dry)
         output.gain.value = depth === scores.length - 1 ? 0.8 : 0
-        current = { depth, output, mood, bpm }
+        current = { depth, output, mood, bpm, clip }
         next = now + 0.04
         index = 0
+        if (clip) {
+          const source = ctx.createBufferSource()
+          source.buffer = clip
+          source.loop = true
+          const level = ctx.createGain()
+          if (mood === 'escape') source.playbackRate.value = bpm / 148
+          level.gain.value = depth === 0 || depth === 13 ? 0.43 : mood ? 0.31 : 0.235
+          source.connect(level).connect(output)
+          source.start(next)
+          current.source = source
+        }
       }
       if (!current) return
       if (current.quiet !== quiet) {
         current.quiet = quiet
+        current.output.gain.cancelScheduledValues(now)
         current.output.gain.setTargetAtTime(quiet ? 0.42 : 1, now, mood === 'escape' ? 0.14 : 0.31)
       }
+      if (current.source) return
       // Restart a late bar after a suspended tab instead of queuing missed notes.
       if (next < now) next = now + 0.02
       if (next < now + 0.38) next += bar(ctx, current.output, depth, index++, next, mood, bpm)
     },
     preview(depth) {
+      if (current?.source) {
+        // Audition the active track in place so its rhythm never doubles.
+        const gain = current.output.gain,
+          now = ctx.currentTime
+        gain.cancelScheduledValues(now)
+        gain.setTargetAtTime(1.35, now, 0.04)
+        gain.setTargetAtTime(current.quiet ? 0.42 : 1, now + 1.65, 0.22)
+        return
+      }
       const output = line()
       const [root, , voice, , phrase] = scores[depth]
       for (const [i, key] of phrase.slice(0, 3).entries())

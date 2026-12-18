@@ -8,6 +8,34 @@ import { checkSounds } from './audio.js'
 import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { mkdir } from 'node:fs/promises'
+
+// A headless browser can still grab the desktop cursor. Install this before
+// any game script runs, including after reloads and the standalone redirect.
+// Playwright supplies mouse events, so only the lock state needs simulation.
+async function gamePage(browser, options, allowLock = true) {
+  const page = await browser.newPage(options)
+  await page.addInitScript((allowed) => {
+    let locked = null
+    function change(element) {
+      if (locked === element) return
+      locked = element
+      queueMicrotask(() => document.dispatchEvent(new Event('pointerlockchange')))
+    }
+    Object.defineProperty(Element.prototype, 'requestPointerLock', {
+      writable: true,
+      value: async function () {
+        if (!allowed) throw new Error('Unavailable')
+        change(this)
+      },
+    })
+    Object.defineProperties(document, {
+      pointerLockElement: { get: () => locked },
+      exitPointerLock: { value: () => change(null) },
+    })
+  }, allowLock)
+  return page
+}
+
 const server = await preview({ preview: { host: '127.0.0.1', port: 5201 } })
 await mkdir('test-output', { recursive: true })
 const browser = await chromium.launch({
@@ -18,7 +46,7 @@ const browser = await chromium.launch({
 })
 try {
   await checkSounds(browser)
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  const page = await gamePage(browser, { viewport: { width: 1440, height: 900 } })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (e) => {
@@ -69,8 +97,13 @@ try {
     assert(await tab.getByRole('button', { name: label }).isVisible())
     const { width, height } = tab.viewportSize()
     assert.equal(await tab.locator('.game-version').innerText(), 'v' + metadata.version)
-    for (const selector of ['.title-art', '.choices', '.game-version']) {
+    const preview = tab.getByRole('button', { name: /^.+ on depth [1-4], / })
+    assert(await preview.isVisible())
+    assert.equal(await preview.innerHTML(), '')
+    assert.doesNotMatch(await preview.getAttribute('aria-label'), /taunt/i)
+    for (const selector of ['.title-art', '.choices', '.game-version', '.encounter']) {
       const box = await tab.locator(selector).boundingBox()
+      assert(box.width > 0 && box.height > 0)
       assert(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height)
     }
     assert(
@@ -79,12 +112,19 @@ try {
   }
   await checkTitle(page, 'Start playing')
   await shot('title')
+  const encounter = page.locator('[data-do=taunt]')
+  const resident = await encounter.getAttribute('aria-label')
+  await encounter.click()
+  assert(await encounter.isVisible())
+  assert.equal(await state(), null)
   await page.locator('[data-do=changelog]').click()
-  assert.match(await page.locator('.changelog details[open]').innerText(), /Royal Charge/i)
+  const latest = await page.locator('.changelog details[open] summary').innerText()
+  assert.ok(latest.startsWith('v' + metadata.version + ' '), latest)
   await page.locator('.changelog summary').nth(1).click()
-  assert.match(await page.locator('.changelog details').nth(1).innerText(), /v1\.1\.1/)
+  assert.match(await page.locator('.changelog details').nth(1).innerText(), /v1\.2\.0/)
   await shot('changelog')
   await press('Escape')
+  assert.equal(await encounter.getAttribute('aria-label'), resident)
   const mixer = page.locator('#panel.sound')
   const openMixer = () => page.locator('[data-do=sound]').click({ timeout: 3000 })
   await openMixer()
@@ -180,6 +220,13 @@ try {
   await checkGarnets(page.locator('#panel.menu .primary'))
   await page.locator('#panel.menu .primary').click()
   await page.waitForFunction(() => !!document.pointerLockElement)
+  assert.equal(
+    await page.evaluate(() =>
+      Object.getOwnPropertyDescriptor(Document.prototype, 'pointerLockElement').get.call(document)
+    ),
+    null,
+    'Only the simulated lock may be active'
+  )
   await press('Escape')
   assert(await page.locator('#panel.menu[open]').isVisible())
   await page.locator('#panel.menu .primary').click()
@@ -237,6 +284,8 @@ try {
   await checkTitle(page, 'Continue')
   await shot('title-resume')
   const beforePractice = await state()
+  await encounter.press('Enter')
+  assert.deepEqual(await state(), beforePractice)
   await page.locator('[data-do=new]').click()
   await page.locator('[data-do=previous]').click()
   await page.locator('[data-do=previous]').click()
@@ -552,7 +601,7 @@ try {
   await press('i')
   await press('.')
   await shot('volley')
-  assert.match(await page.locator('#warning').textContent(), /Move to dodge.*WASD \+ Space/)
+  assert.match(await page.locator('#warning').textContent(), /Roll through with W \+ Space/)
   // Preserve the aim established before opening the inventory.
   await page.mouse.down({ button: 'right' })
   await page.mouse.up({ button: 'right' })
@@ -561,6 +610,20 @@ try {
   assert.equal((await state()).mp, 12)
   assert.equal((await state()).turn, 2)
   assert.equal(await page.locator('[data-do=quick1]').getAttribute('title'), 'Lightning bolt')
+  const hallway = new Game(12, 'Ranger')
+  hallway.enter(2)
+  hallway.f.mobs = [{ kind: 'ray', x: 14, z: 21, hp: 30, max: 30, energy: 0 }]
+  hallway.act('wait')
+  await loadScene('forward-roll', hallway)
+  await page.keyboard.down('w')
+  await page.keyboard.press('Space')
+  await page.keyboard.up('w')
+  await page.waitForTimeout(450)
+  const rolled = await state()
+  assert.equal(rolled.z, 20)
+  assert.equal(rolled.hp, hallway.s.hp)
+  assert.equal(rolled.mp, hallway.s.mp)
+  assert.equal(rolled.turn, 2)
   const learned = new Game(6, 'Hexblade')
   learned.s.ice = true
   learned.s.log = Array.from({ length: 55 }, (_, i) => 'Test journal entry ' + i)
@@ -850,6 +913,7 @@ try {
   await press('e')
   await shot('blessing')
   assert.equal((await state()).effects.ward, 15)
+  assert.equal(await page.locator('.combat-status .effect-meter.ward small').textContent(), '15t')
   await page.waitForTimeout(550)
   await shot('blessing-ward')
   const additions = new Game(11, 'Hexblade')
@@ -871,6 +935,18 @@ try {
     await page.waitForTimeout(175)
     await shot('cast-' + additions.s.learned[i])
     assert.equal((await state()).turn, 1)
+    if (additions.s.learned[i] === 'aegis') {
+      const shield = page.locator('.combat-status .effect-meter.aegis')
+      assert.equal(await shield.locator('b').textContent(), '9')
+      assert.equal(await shield.locator('small').textContent(), '3t')
+      // The screenshot above is mid-cast. Let the 410 ms gesture finish.
+      await page.waitForTimeout(275)
+      await press('.')
+      assert.equal(await shield.locator('small').textContent(), '2t')
+      await press('.')
+      await press('.')
+      assert.equal(await shield.count(), 0)
+    }
   }
   fixture.enter(8)
   const boss = fixture.f.mobs.find((o) => o.kind === 'king')
@@ -1012,12 +1088,7 @@ try {
     assert.equal((await state()).turn, 3)
     assert.equal((await state()).mp, 12)
   }
-  const embedded = await browser.newPage()
-  await embedded.addInitScript(() =>
-    Object.defineProperty(Element.prototype, 'requestPointerLock', {
-      value: () => Promise.reject(new Error('Unavailable')),
-    })
-  )
+  const embedded = await gamePage(browser, {}, false)
   await embedded.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' })
   // In fallback mode movement starts at the last click on the opening scroll.
   const playButton = await play(embedded)
@@ -1045,7 +1116,7 @@ try {
   await embedded.keyboard.press('Escape')
   await embedded.locator('#panel.menu[open]').waitFor({ timeout: 2500 })
   await embedded.close()
-  const phone = await browser.newPage({
+  const phone = await gamePage(browser, {
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,
@@ -1054,13 +1125,15 @@ try {
   await phone.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' })
   await checkTitle(phone, 'Start playing')
   await phone.screenshot({ path: 'test-output/title-phone.jpg' })
+  await phone.locator('[data-do=taunt]').tap()
+  assert.equal(await phone.evaluate(() => localStorage.getItem('hollow-crown.run.1')), null)
   await phone.locator('[data-do=play]').tap({ timeout: 3500 })
   await phone.waitForTimeout(520)
   await phone.screenshot({ path: 'test-output/prologue-phone.jpg' })
   await phone.locator('[data-do=descend]').tap({ timeout: 3500 })
   await phone.locator('[data-do=forward]').tap({ timeout: 3500 })
   await phone.waitForTimeout(440)
-  assert.match(await phone.locator('.dodge-tip').textContent(), /Tap ⇠, ⇣ or ⇢ to dodge/)
+  assert.match(await phone.locator('.dodge-tip').textContent(), /Tap ⇠, ⇡, ⇣ or ⇢ to dodge/)
   await phone.locator('[data-do=swing]').tap({ timeout: 3500 })
   await phone.waitForTimeout(490)
   assert.equal(await phone.evaluate(() => JSON.parse(localStorage.getItem('hollow-crown.run.1')).turn), 2)
@@ -1074,15 +1147,30 @@ try {
   await phone.keyboard.press('Escape')
   await phone.locator('.links button').tap()
   await phone.locator('#panel.controls[open]').waitFor({ timeout: 3000 })
+  await phone.addInitScript(() => {
+    const scene = sessionStorage.getItem('test-fixture')
+    if (scene) localStorage.setItem('hollow-crown.run.1', scene)
+  })
+  async function loadPhoneScene(source) {
+    await phone.evaluate((s) => sessionStorage.setItem('test-fixture', JSON.stringify(s)), source.s)
+    await phone.reload({ waitUntil: 'networkidle' })
+    await play(phone)
+  }
+  await loadPhoneScene(hallway)
+  assert.match(await phone.locator('#warning').textContent(), /Roll through with ⇡/)
+  await phone.locator('[data-do=dodge-forward]').tap({ timeout: 3000 })
+  await phone.waitForTimeout(450)
+  const touchRoll = await phone.evaluate(() => JSON.parse(localStorage.getItem('hollow-crown.run.1')))
+  assert.equal(touchRoll.z, 20)
+  assert.equal(touchRoll.hp, hallway.s.hp)
+  assert.equal(touchRoll.mp, hallway.s.mp)
   const duel = new Game(23, 'Hexblade')
   duel.enter(duel.s.crownDepth)
   const king = duel.f.mobs.find((m) => m.kind === 'king')
   Object.assign(duel.s, { x: king.x, z: king.z + 2 })
   king.nextRite = 'tide'
   duel.act('wait')
-  await phone.addInitScript((s) => localStorage.setItem('hollow-crown.run.1', JSON.stringify(s)), duel.s)
-  await phone.reload({ waitUntil: 'networkidle' })
-  await play(phone)
+  await loadPhoneScene(duel)
   assert.equal(await phone.locator('#warning').textContent(), 'Ash tide · Tap Jump')
   for (const [width, height] of [
     [667, 375],
@@ -1104,7 +1192,7 @@ try {
   await phone.close()
   assert.deepEqual(errors, [])
   console.log(
-    'Passed: themed floors, hound inventory, buying and selling, movement, combat, pickup, autosave, gear change, class selection, seed, magic, shop, standalone, mouse capture, touch controls'
+    'Passed: themed floors, hound inventory, buying and selling, movement, combat, pickup, autosave, gear change, class selection, seed, magic, shop, standalone, simulated mouse capture, touch controls'
   )
 } finally {
   await browser.close()

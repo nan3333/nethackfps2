@@ -1,4 +1,5 @@
 import { model } from './models.js'
+import { crownRays } from './runes.js'
 import { pose, rig } from './motion.js'
 import * as T from 'three'
 import { Batch } from './art.js'
@@ -170,23 +171,6 @@ function square(scene, mat, random) {
   return chime
 }
 
-// A socket on the animated palm carries the band, gems and glints together.
-function regalia(mat) {
-  const b = new Batch()
-  for (let j = 0; j < 12; j++) {
-    const a = (j * tau) / 12,
-      x = 0.224 * Math.sin(a),
-      z = 0.224 * Math.cos(a)
-    const height = j % 2 ? 0.115 : 0.199
-    b.box(x, 0.061, z, 0.132, 0.111, 0.032, 0xf49a26, 2, 0, a)
-    for (const y of [0.012, 0.106]) b.box(x, y, z, 0.135, 0.024, 0.05, gold, 2, 0, a)
-    b.rod([x, 0.11, z], [x * 1.16, 0.11 + height, z * 1.16], 0.071, 0.009, gold, 2, 4)
-    b.ball(x * 1.16, 0.11 + height, z * 1.16, 0.041, 0.041, 0.041, gold, 5)
-    b.box(x * 1.105, 0.062, z * 1.105, 0.049, 0.049, 0.02, j % 2 ? 0x297ce4 : 0xfc132a, 5, 0, a, 0.785)
-  }
-  return b.mesh(mat)
-}
-
 function villager(mat, i) {
   const b = new Batch(),
     coat = [0x247472, 0xb43721, 0x414089, 0xbf882e, 0x57984e][i % 5]
@@ -203,6 +187,13 @@ function villager(mat, i) {
   b.box(0, 1.46, 0.222, 0.073, 0.084, 0.059, skin, 4)
   b.box(0, 1.37, 0.203, 0.093, 0.031, 0.037, oak)
   for (const s of [-1, 1]) b.box(0.077 * s, 1.51, 0.207, 0.043, 0.051, 0.028, oak)
+  const scarf = [0x65312b, 0x3b4453, 0x9a7541][i % 3]
+  b.rod([0, 1.212, 0], [0, 1.327, 0], 0.294, 0.225, scarf, 4, 9)
+  b.rod([-0.164, 1.25, 0.204], [0.066, 0.926, 0.228], 0.082, 0.041, scarf, 4, 5)
+  b.box(0, 0.814, 0.269, 0.108, 0.071, 0.024, gold)
+  if (i % 3 === 0) b.rod([0, 1.404, 0.112], [0, 1.151, 0.237], 0.176, 0.03, oak, 4, 7)
+  if (i % 3 === 1) b.rod([0, 1.555, -0.037], [0, 1.602, -0.037], 0.352, 0.328, scarf, 4, 10)
+  for (const s of [-1, 1]) b.rod([s * 0.032, 1.554, 0.215], [s * 0.153, 1.561, 0.166], 0.014, 0.021, oak)
   const root = b.mesh(mat)
   const arms = []
   for (const side of [-1, 1]) {
@@ -234,7 +225,9 @@ export function townSquare(view, game) {
   const hero = heroModel(game.s.role, mat, false)
   hero.wear('fist', game.equipped('body')?.kind)
   scene.add(hero.root)
-  const crown = regalia(mat)
+  const crown = model('crown', mat)
+  const rays = crownRays(crown, 2.58)
+  rays.position.y = 0.14
   crown.position.y = 0.095
   hero.palm.add(crown)
   const glint = view.sprite(crown, 0xffbf43, 1.58, 1.52, 0.52)
@@ -328,6 +321,8 @@ export function townSquare(view, game) {
       }
       crown.scale.setScalar(ease(t, 3.49, 4.26))
       crown.rotation.y = 0.19 * t
+      rays.material.uniforms.time.value = t
+      rays.material.uniforms.intensity.value = salute * (0.52 + 0.23 * Math.cos(t * 2.4))
       star.material.opacity = 0.3 + 0.7 * Math.sin(t * 5) ** 4
       glint.material.opacity = 0.24 + 0.61 * Math.exp(-((t - 5.34) ** 2) / 0.128)
       bell.rotation.z = Math.sin(((t - 1.87) * Math.PI) / 1.42) * 0.59 * ease(t, 1, 1.95)

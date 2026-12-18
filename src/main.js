@@ -6,6 +6,7 @@ import './style.css'
 import { ironwork } from './ironwork.js'
 import { Game, items, floors } from './game.js'
 import { View, stepMs } from './view.js'
+import { TitleScene } from './title.js'
 import {
   bindHint,
   confirmTrade,
@@ -20,17 +21,46 @@ import {
   updateAim,
   updateBelt,
 } from './ui.js'
-import { enable, sound, music, volumes, setVolumes, previewVolume } from './audio.js'
-import { hearing, playMovement, positions, soundscape } from './soundscape.js'
+import { enable as enableAudio, sound, music, volumes, setVolumes, previewVolume } from './audio.js'
+import { hearing, idleCue, playMovement, positions, soundscape } from './soundscape.js'
 import { rank } from './scores.js'
 import { ropeAt } from './shaft.js'
+// Vite emits separate files on the web and embeds these URLs in the offline edition.
+const recordings = import.meta.glob('./samples/*.mp3', { eager: true, query: '?url', import: 'default' })
+const enable = (silent) => enableAudio(silent, recordings)
 ironwork()
 const canvas = document.querySelector('#world')
 const view = new View(canvas)
 const ambience = soundscape()
 const saveKey = 'hollow-crown.run.1'
 const scoreKey = 'hollow-crown.scores.1'
-const backdrop = new Game(23)
+const backdrop = new TitleScene()
+let titleButton
+function frameTitle() {
+  if (titleButton) backdrop.frame(titleButton.getBoundingClientRect(), innerWidth, innerHeight)
+}
+const titleFrame = new ResizeObserver(frameTitle)
+document.addEventListener('visibilitychange', () => backdrop.pause())
+function rotateTitle() {
+  // Copy the outgoing WebGL frame before the browser clears its drawing buffer.
+  // Only the new dungeon needs to be rendered during the crossfade.
+  const previous = document.createElement('canvas')
+  previous.className = 'title-fade'
+  previous.width = canvas.width
+  previous.height = canvas.height
+  previous.getContext('2d').drawImage(canvas, 0, 0)
+  backdrop.next()
+  view.sync(backdrop.game)
+  titleButton.setAttribute('aria-label', backdrop.label)
+  frameTitle()
+  canvas.after(previous)
+  const fade = previous.animate([{ opacity: 1 }, { opacity: 0 }], {
+    duration: 1200,
+    easing: 'ease-in-out',
+    fill: 'forwards',
+  })
+  fade.onfinish = () => previous.remove()
+}
 let onTitle = true,
   canResume = false,
   scores = []
@@ -109,11 +139,22 @@ function refresh(events = []) {
 }
 function menu(t = '', i = 0) {
   if (view.busy) return
+  if (titleButton) {
+    titleFrame.disconnect()
+    titleButton.onpointermove = titleButton.onpointerleave = null
+    titleButton = null
+    document.querySelector('.title-fade')?.remove()
+    backdrop.pause()
+    backdrop.pointer = 0
+  }
   panel.querySelector('.item-menu')?.remove()
   if (!t && screen === 'sound' && !onTitle) t = 'menu'
   if (t !== 'prologue') pendingGame = null
   if (t === 'welcome') {
-    if (!onTitle) save()
+    if (!onTitle) {
+      save()
+      backdrop.next()
+    }
     if (campaign) {
       game = campaign
       campaign = null
@@ -121,7 +162,7 @@ function menu(t = '', i = 0) {
     onTitle = true
     document.body.classList.add('at-title')
     document.querySelector('#notices').replaceChildren()
-    view.sync(backdrop)
+    view.sync(backdrop.game)
   }
   if (onTitle && !['new', 'controls', 'sound', 'scores', 'changelog', 'prologue'].includes(t)) t = 'welcome'
   else if (!onTitle && game.s.end && !['new', 'scores', 'prologue'].includes(t)) t = 'end'
@@ -146,8 +187,23 @@ function menu(t = '', i = 0) {
     resumeLook = false
     return
   }
-  const display = () =>
-    show(pendingGame ?? game, t, view.yaw, selected, muted, controls, { onTitle, canResume, scores })
+  const display = () => {
+    show(pendingGame ?? game, t, view.yaw, selected, muted, controls, {
+      onTitle,
+      canResume,
+      scores,
+      backdrop,
+    })
+    if (t === 'welcome') {
+      titleButton = panel.querySelector('.encounter')
+      titleFrame.observe(titleButton)
+      titleButton.onpointermove = (ev) => {
+        const { left, width } = ev.currentTarget.getBoundingClientRect()
+        backdrop.pointer = ((ev.clientX - left) / width) * 2 - 1
+      }
+      titleButton.onpointerleave = () => (backdrop.pointer = 0)
+    }
+  }
   if (t === 'welcome' && paperWasOpen) return roll(panel, false, display)
   panel.inert = false
   display()
@@ -163,6 +219,7 @@ function pause() {
 }
 function startPlaying() {
   onTitle = false
+  backdrop.elapsed = 0
   if (!game.s.bossPractice) canResume = true
   document.body.classList.remove('at-title')
   document.querySelector('#notices').replaceChildren()
@@ -172,7 +229,8 @@ function startPlaying() {
   refresh()
   menu()
   save()
-  nextCall = performance.now() + 3100
+  nextCall = performance.now() + 1800
+  lastCaller = null
   sound({ type: 'start' })
   if (matchMedia('(pointer:fine)').matches) captureMouse()
 }
@@ -269,7 +327,9 @@ function action(type, arg) {
     const o = game.nearby(view.yaw)
     if (o?.kind === 'chest') {
       keys.clear()
-      document.querySelector('#prompt').replaceChildren()
+      const prompt = document.querySelector('#prompt')
+      prompt.textContent = items[o.inside]?.[0] ?? 'Treasure'
+      document.body.classList.add('opening-chest')
       view.openChest(o)
       sound({ type: 'open', kind: 'chest' })
       return
@@ -466,6 +526,14 @@ function look(x, z = 0) {
 }
 function activate(cmd) {
   if (view.busy) return
+  if (cmd === 'taunt' && screen === 'welcome') {
+    const attack = backdrop.taunt(performance.now() / 1000)
+    if (attack) {
+      view.sync(backdrop.game, [attack])
+      sound(attack)
+    }
+    return
+  }
   if (cmd === 'view') return toggleView()
   if (cmd === 'reset-keys') return setHotkeys(defaultKeys)
   if (cmd === 'play') {
@@ -572,11 +640,10 @@ function activate(cmd) {
   }
   if (cmd === 'left' || cmd === 'right') return look(((cmd === 'left' ? -1 : 1) * Math.PI) / 4)
   if (cmd === 'forward' || cmd === 'back') return action('step', view.yaw + (cmd === 'back' ? Math.PI : 0))
-  if (cmd.startsWith('dodge-'))
-    return action(
-      'dodge',
-      view.yaw + { 'dodge-left': -Math.PI / 2, 'dodge-right': Math.PI / 2, 'dodge-back': Math.PI }[cmd]
-    )
+  if (cmd.startsWith('dodge-')) {
+    const offset = { left: -Math.PI / 2, forward: 0, back: Math.PI, right: Math.PI / 2 }
+    return action('dodge', view.yaw + offset[cmd.slice(6)])
+  }
   if (cmd === 'interact' || cmd === 'swing' || cmd === 'jump') return action(cmd)
   menu(cmd === 'close' ? '' : cmd)
 }
@@ -790,16 +857,19 @@ addEventListener('pointercancel', () => {
   view.orbit.reset()
 })
 let last = 0,
-  nextCall = 0
+  nextCall = 0,
+  lastCaller
 function nearbyCall(time) {
   if (time < nextCall || muted || document.hidden) return
-  nextCall = time + 5200 + Math.random() * 5700
-  const s = game.s
-  const candidates = game.f.mobs.filter((m) => !m.frozen && Math.hypot(m.x - s.x, m.z - s.z) <= 7)
-  if (s.pet) candidates.push(s.pet)
-  if (!candidates.length) return
-  const m = candidates[Math.floor(Math.random() * candidates.length)]
-  sound({ type: 'idle', m }, hearing(game, view, m))
+  const cue = idleCue(game, lastCaller)
+  // In an empty hall, check again soon enough to catch the next approach.
+  if (!cue) {
+    nextCall = time + 480
+    return
+  }
+  lastCaller = cue.m
+  nextCall = time + 3900 + Math.random() * 3400
+  sound(cue, hearing(game, view, cue.m, cue.blocked))
 }
 const ending = document.createElement('div')
 ending.id = 'homecoming'
@@ -811,7 +881,8 @@ ending.querySelector('button').onclick = skipEnding
 function draw(time) {
   const dt = Math.min(0.1, (time - last) / 1000)
   last = time
-  if (view.opening && time / 1000 - view.opening.t >= 0.95) {
+  if (view.opening && time / 1000 - view.opening.t >= view.opening.duration) {
+    document.body.classList.remove('opening-chest')
     view.opening = null
     action('interact', true)
   }
@@ -851,7 +922,9 @@ function draw(time) {
   music(document.hidden ? null : score, !!screen && screen !== 'welcome', mood, game.s)
   const traveling = !!view.trip,
     reading = !!view.study
-  view.render(onTitle ? backdrop : game, time / 1000, dt, onTitle)
+  if (onTitle) backdrop.update(time / 1000, dt, reducedMotion.matches)
+  view.render(onTitle ? backdrop.game : game, time / 1000, dt, onTitle ? backdrop.camera : null)
+  if (titleButton && !document.hidden && backdrop.due(time)) rotateTitle()
   if (reading && !view.study) document.body.classList.remove('reading')
   if (view.trip?.final && view.town) ending.classList.toggle('salute', time / 1000 - view.town.start > 5.4)
   if (traveling && !view.trip) {

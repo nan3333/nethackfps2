@@ -1,13 +1,16 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, readdir, writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 
 // Exercise the real Web Audio graph without using speakers or a microphone.
 export async function checkSounds(browser) {
   const page = await browser.newPage()
-  const src = (await readFile('src/audio.js', 'utf8')).replace(
-    './music.js',
-    'data:text/javascript;base64,' + (await readFile('src/music.js')).toString('base64')
-  )
+  let src = await readFile('src/audio.js', 'utf8')
+  for (const name of ['music', 'recordings']) {
+    src = src.replace(
+      './' + name + '.js',
+      'data:text/javascript;base64,' + (await readFile('src/' + name + '.js')).toString('base64')
+    )
+  }
   const rate = 24000
   const sounds = [
     { type: 'paper', opening: true, kind: 'unroll' },
@@ -16,6 +19,7 @@ export async function checkSounds(browser) {
     { type: 'swing', kind: 'sword' },
     { type: 'swing', kind: 'saber' },
     { type: 'swing', kind: 'axe' },
+    { type: 'swing', kind: 'maul', wall: true },
     ...['briar', 'yew', 'emberbow'].map((kind) => ({
       type: 'shot',
       kind,
@@ -110,6 +114,7 @@ export async function checkSounds(browser) {
   await save('sound-check', waves.slice(0, sounds.length))
   await save('creature-calls', waves.slice(sounds.length))
   await checkSpace(page, src, rate, save)
+  await checkRecordings(page, src, rate, save)
   await page.close()
   async function save(name, data, channels = 1) {
     const bytes = Buffer.concat(data)
@@ -128,6 +133,137 @@ export async function checkSounds(browser) {
     h.writeUInt32LE(bytes.length, 40)
     await writeFile('test-output/' + name + '.wav', Buffer.concat([h, bytes]))
   }
+}
+
+// Exercise the embedded MP3 path separately from the synthetic fallback above.
+async function checkRecordings(page, src, rate, save) {
+  const failures = []
+  page.on('console', (message) => {
+    if (message.text().startsWith('Using synthesized audio for ')) failures.push(message.text())
+  })
+  const files = {}
+  for (const name of await readdir('src/samples')) {
+    if (!name.endsWith('.mp3')) continue
+    files['./samples/' + name] =
+      'data:audio/mpeg;base64,' + (await readFile('src/samples/' + name)).toString('base64')
+  }
+  const result = await page.evaluate(
+    async ({ src, rate, files }) => {
+      let audio
+      let noiseStarts = 0
+      const used = new Set()
+      const loops = []
+      window.AudioContext = class extends OfflineAudioContext {
+        constructor() {
+          super(2, rate * 29, rate)
+          audio = this
+        }
+        createBufferSource() {
+          const source = super.createBufferSource()
+          const start = source.start.bind(source)
+          source.start = (...args) => {
+            // Synthesized noise uses a shared four-second buffer.
+            if (source.buffer.duration !== 4) {
+              used.add(source.buffer)
+              if (source.loop) loops.push(source)
+            } else noiseStarts++
+            return start(...args)
+          }
+          return source
+        }
+      }
+      const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))
+      const { enable, sound, music, listen, prepareScene } = await import(url)
+      await enable(false, files)
+      for (let depth = 0; depth <= 13; depth++) await prepareScene(depth)
+      for (const mood of ['king', 'rage', 'escape']) await prepareScene(8, mood)
+      await prepareScene(1)
+      const ears = { x: 0, z: 0, depth: 1, yaw: 0 }
+      const actor = (kind, x) => ({ kind, x, z: -1 })
+      const cue = (type, kind) => sound({ type, kind }, ears)
+      listen(ears, true)
+      music(1)
+      // A decoded room loop used to suppress all of its intermittent details.
+      const wind = noiseStarts
+      sound({ type: 'ambience', depth: 1 }, ears)
+      if (noiseStarts === wind) throw Error('Missing detail over recorded room')
+      const events = [
+        [0.5, () => cue('step')],
+        [1.2, () => cue('step')],
+        [1.9, () => sound({ type: 'move', m: actor('newt', 2) }, ears)],
+        [2.4, () => sound({ type: 'growl', m: actor('hound', -1) }, ears)],
+        [4.5, () => cue('open', 'door')],
+        [5.4, () => sound({ type: 'attack', m: actor('newt', 1) }, ears)],
+        [6, () => sound({ type: 'step', dodge: true }, ears)],
+        [6.9, () => sound({ type: 'swing', kind: 'sword', wall: true }, ears)],
+        [7.8, () => sound({ type: 'move', m: actor('moth', -1) }, ears)],
+        [8.8, () => cue('shot', 'yew')],
+        [9.5, () => cue('cast', 'aegis')],
+        [11, () => cue('cast', 'bolt')],
+        [11.6, () => sound({ type: 'attack', m: actor('wraith', -1), contact: 0.16 }, ears)],
+        [
+          12.1,
+          () => {
+            const m = actor('wraith', -1)
+            sound({ type: 'hit', m }, ears)
+            sound({ type: 'slain', m, delay: 0.13 }, ears)
+          },
+        ],
+        [13.2, () => cue('open', 'chest')],
+        [14.9, () => cue('paper')],
+        [
+          15.6,
+          async () => {
+            await prepareScene(8, 'king')
+            music(8, false, 'king')
+          },
+        ],
+        [16.1, () => sound({ type: 'attack', m: actor('knight', 1), contact: 0.16 }, ears)],
+        [16.8, () => sound({ type: 'slain', m: actor('knight', 1) }, ears)],
+        [
+          17.7,
+          async () => {
+            cue('enrage')
+            await prepareScene(8, 'rage')
+            music(8, false, 'rage')
+          },
+        ],
+        [19, () => music(null)],
+        [20, () => sound({ type: 'idle', m: actor('knight', 2), blocked: true, corner: true }, ears)],
+        [21.4, () => sound({ type: 'move', m: actor('knight', 1), blocked: true, corner: true }, ears)],
+        [23, () => sound({ type: 'travel', ascending: false })],
+        [26, () => sound({ type: 'travel', ascending: true, rope: true })],
+      ]
+      const stops = events.map(([time, play]) =>
+        audio.suspend(time).then(async () => {
+          await play()
+          return audio.resume()
+        })
+      )
+      const [output] = await Promise.all([audio.startRendering(), ...stops])
+      URL.revokeObjectURL(url)
+      const ch = output.getChannelData(0),
+        right = output.getChannelData(1)
+      const pcm = new Int16Array(ch.length * 2)
+      let peak = 0
+      for (let i = 0; i < ch.length; i++) {
+        peak = Math.max(peak, Math.abs(ch[i]), Math.abs(right[i]))
+        pcm[2 * i] = ch[i] * 32767
+        pcm[2 * i + 1] = right[i] * 32767
+      }
+      const bytes = new Uint8Array(pcm.buffer)
+      let data = ''
+      for (let i = 0; i < bytes.length; i += 16384)
+        data += String.fromCharCode(...bytes.subarray(i, i + 16384))
+      return { count: used.size, loops: loops.length, peak, data: btoa(data) }
+    },
+    { src, rate, files }
+  )
+  assert.deepEqual(failures, [])
+  assert.equal(result.count, 33)
+  assert.equal(result.loops, 5)
+  assert.ok(result.peak > 0.1 && result.peak < 1)
+  await save('sample-encounter', [Buffer.from(result.data, 'base64')], 2)
 }
 // Subtract a matched room-only render. Otherwise the low ambient drone
 // makes even a disconnected or silent positional source pass an RMS test.
@@ -186,6 +322,7 @@ async function checkSpace(page, src, rate, save) {
       levels.turn = measure(await render([right], Math.PI))
       levels.firefox = measure(await render([right], Math.PI, 0.6, 1, {}, true))
       levels.wall = measure(await render([{ ...right, blocked: true }]))
+      levels.corner = measure(await render([{ ...right, blocked: true, corner: true }]))
       const clips = {
         music: { type: 'score', depth: 1 },
         movement: right,
@@ -234,8 +371,12 @@ async function checkSpace(page, src, rate, save) {
       levels.far = measure(await render([move('knight', 6, 0)]))
       levels.flame = measure(await render([{ type: 'crackle', m: { x: 9, z: 10 } }]))
       for (const kind of kinds) levels[kind] = measure(await render([move(kind, 0, 1)]))
-      for (let depth = 1; depth <= 12; depth++)
+      for (let depth = 1; depth <= 12; depth++) {
         levels['floor' + depth] = measure(await render([{ type: 'ambience', depth }]))
+        const details = [{ type: 'ambience', depth, alternate: true }]
+        levels['alternate' + depth] = measure(await render(details))
+        if (await sample(details, { ambience: 0 })) throw Error('Ambience mute failed on ' + depth)
+      }
       const cues = []
       for (const [i, kind] of ['spider', 'knight', 'bat', 'furnace', 'wraith'].entries()) {
         const dx = [-1, 0, 1, 0, -1][i],
@@ -278,6 +419,7 @@ async function checkSpace(page, src, rate, save) {
   assert.ok(levels.turn[0] > 1.1 * levels.turn[1])
   assert.ok(levels.firefox[0] > 1.1 * levels.firefox[1])
   assert.ok(levels.wall[1] < levels.right[1] * 0.7)
+  assert.ok(levels.corner[1] > levels.wall[1] && levels.corner[1] < levels.right[1])
   assert.ok(levels.far[1] < levels.right[1] * 0.7)
   for (const [key, channels] of Object.entries(levels))
     assert.ok(

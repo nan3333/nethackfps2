@@ -282,6 +282,32 @@ test('Walls and closed doors block long-range detection until the way opens', ()
   assert.equal(m.z, 14)
 })
 
+test('Only a missed melee swing reaching stone makes a wall impact', () => {
+  const g = new Game(6)
+  const { x, z } = g.s
+  g.f.mobs = []
+  const swing = () => g.act('swing', null, Math.PI / 2)[0]
+  const near = key(x + 1, z)
+  delete g.f.tiles[near]
+  assert.equal(swing().wall, true)
+  assert.equal(g.s.turn, 1)
+  g.f.tiles[near] = '.'
+  delete g.f.tiles[key(x + 2, z)]
+  assert.equal(swing().wall, false)
+  g.equipped('hand').kind = 'pike'
+  assert.equal(swing().wall, true)
+  g.f.tiles[near] = '+'
+  assert.equal(swing().wall, false)
+  delete g.f.tiles[near]
+  g.equipped('hand').kind = 'yew'
+  assert.equal(swing().type, 'shot')
+  const occupied = new Game(6)
+  Object.assign(occupied.f.mobs[0], { x, z: z - 1 })
+  const hit = occupied.act('swing', null, 0)
+  assert.ok(hit.some((e) => e.type === 'hit'))
+  assert.equal(hit[0].wall, false)
+})
+
 test('Melee, spellcasting and visibility respect a blocked corner', () => {
   const g = new Game(6)
   const m = g.f.mobs[0]
@@ -292,7 +318,7 @@ test('Melee, spellcasting and visibility respect a blocked corner', () => {
   assert.equal(g.target(Math.PI / 4, 6), undefined)
   assert.equal(g.target(Math.PI / 4), undefined)
   const hp = m.hp
-  g.act('swing', null, Math.PI / 4)
+  assert.equal(g.act('swing', null, Math.PI / 4)[0].wall, true)
   assert.equal(hp, m.hp)
 })
 test('A hound eats a ration, fights, and follows on the next floor', () => {

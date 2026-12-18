@@ -1,5 +1,31 @@
 # The Hollow Crown · Playtester changelog
 
+## v1.5.1 · Echoes in the Deep
+
+[Play in your browser](https://nan3333.github.io/nethackfps2/) · [Download the offline game](https://github.com/nan3333/nethackfps2/releases/download/v1.5.1/NetHack-FPS-II-v1.5.1.html) · [Changes since v1.2.0](https://github.com/nan3333/nethackfps2/compare/v1.2.0...v1.5.1)
+
+Listen at a corner and you might hear the weight of what’s coming. Your hound can hear it too.
+
+### Combat and movement
+
+- **Roll through an enemy** when there’s room to land beyond it. Face a shooter and press **W + Space** to roll under an incoming shot in a narrow corridor. Touch controls now include a forward dodge.
+- **The Cinder King** follows Cinderfall with Royal Charge at range. If Cinderfall hits you, he can start winding up the charge on his next turn. Step off the mark to earn two turns to strike back.
+- Active effects such as **Aegis**, Haste and Venom appear beside the dodge indicator. A pixelated arrow marks your heading on the minimap.
+
+### Faces and equipment
+
+- Dungeon creatures have darker silhouettes, new details and individual death animations. The title screen cycles through nine enemies from the first four floors.
+- Heroes, traders and the stray hound have new models. Armor changes more of your silhouette without changing its stats.
+- Weapons have new details and more ways to swing, shoot and cast. Watch your hero tuck into a roll in third person.
+- Smaller chests lift their treasure toward you as they open. Look for new rays of light around the Crown.
+
+### Sound and music
+
+- The browser and offline editions include **204 audio tracks and effects**. Listen for heavy boots on stone, hands gripping ladder rungs and the impact of a blade against a wall.
+- Footsteps, wingbeats and calls help you locate enemies out of sight. Your hound growls when danger approaches.
+- Each of the **12 dungeon environments** has its own ambience and score. Low strings grow more dissonant toward the throne. The drums intensify when the King enrages, and the escape music quickens as you climb.
+- Adjust **Music** and **Ambience** separately in the sound menu. The background quiets briefly for attack warnings.
+
 ## v1.2.0 · Royal Charge
 
 [Play in your browser](https://nan3333.github.io/nethackfps2/) · [Download the offline game](https://github.com/nan3333/nethackfps2/releases/download/v1.2.0/NetHack-FPS-II-v1.2.0.html) · [Changes since v1.1.1](https://github.com/nan3333/nethackfps2/compare/v1.1.1...v1.2.0)

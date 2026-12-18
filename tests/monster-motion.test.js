@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Group, ShaderMaterial, Vector3 } from 'three'
+import { Box3, Group, ShaderMaterial, Vector3 } from 'three'
 import { foes, Game } from '../src/game.js'
 import { model } from '../src/models.js'
+import { floorGap } from '../src/heroMotion.js'
 import { rig, track, advance, pose, react, strikeAt, defeat, houndFacing } from '../src/motion.js'
 import { stageCombat, swingTime, meleeContact } from '../src/combatTiming.js'
 
@@ -15,6 +16,99 @@ function spawn(kind, mat = new ShaderMaterial()) {
 const player = { x: 0, z: 1 }
 const wound = (m, spell = null) => ({ type: 'hit', m, spell, n: 6, x: 0, z: 0 })
 
+const groundEnemies = ['goblin', 'knight', 'bones', 'furnace', 'king', 'newt', 'spider', 'scorpion']
+test('Ground enemies look both ways, shift their stance and keep a foot planted on their tile', () => {
+  for (const kind of groundEnemies) {
+    const a = spawn(kind)
+    const feet = Object.values(a.legs)
+    const bounds = new Box3()
+    const origin = a.g.position.set(2.4, 0, 4.8).clone()
+    let left = 0,
+      right = 0,
+      lift = 0
+    const last = feet.map(() => new Vector3())
+    for (let i = 0; i <= 300; i++) {
+      advance(a, i / 30, 1 / 30, 0, false, false)
+      const gap = floorGap(a.body)
+      assert.ok(Math.abs(gap) < 0.025, kind + ' lost floor contact')
+      assert.ok(a.g.position.equals(origin), kind)
+      const p = a.body.position
+      bounds.expandByPoint(p)
+      assert.ok(Math.hypot(p.x, p.z) < 0.5, kind)
+      left = Math.min(left, a.parts.head.rotation.y)
+      right = Math.max(right, a.parts.head.rotation.y)
+      let planted = false
+      for (const [j, leg] of feet.entries()) {
+        const foot = leg.tip.getWorldPosition(new Vector3())
+        const height = foot.y - leg.end.y * a.body.scale.x
+        lift = Math.max(lift, height)
+        if (Math.abs(height) < 0.005 && foot.distanceTo(last[j]) < 0.001) planted = true
+        last[j].copy(foot)
+      }
+      if (i) assert.ok(planted, kind + ' slid across the floor')
+    }
+    const span = bounds.getSize(new Vector3())
+    assert.ok(span.x > 0.1 && span.z > 0.05 && lift > 0.035, kind)
+    assert.ok(left < -0.2 && right > 0.2, kind)
+  }
+})
+test('Ground idles pause under frost and yield to combat poses', () => {
+  for (const kind of groundEnemies) {
+    const a = spawn(kind)
+    advance(a, 1, 0.1, 0, true, false)
+    const frozen = a.body.position.clone()
+    const gaze = a.parts.head.quaternion.clone()
+    advance(a, 5, 0.1, 0, true, false)
+    advance(a, 6, 0.1, 0, false, false)
+    assert.ok(a.body.position.equals(frozen), kind)
+    assert.ok(a.parts.head.quaternion.equals(gaze), kind)
+    a.strike = 6
+    pose(a, 6.17)
+    assert.equal(a.body.position.x, 0, kind)
+  }
+})
+
+test('Idle fliers bank and drift over their shadows without leaving their tile', () => {
+  for (const kind of Object.keys(foes)) {
+    const a = spawn(kind)
+    if (!a.parts.wing1 && kind !== 'wraith') continue
+    const bounds = new Box3()
+    const origin = a.g.position.set(2.4, 0, 4.8).clone()
+    const shadow = a.g.children[1]
+    for (let i = 0; i <= 600; i++) {
+      const previous = a.body.position.clone()
+      advance(a, i / 60, 1 / 60, 0, false, false)
+      const p = a.body.position
+      bounds.expandByPoint(p)
+      assert.ok(a.g.position.equals(origin), kind)
+      assert.ok(Math.hypot(p.x, p.z) < 0.42, kind)
+      assert.equal(shadow.position.x, p.x)
+      assert.equal(shadow.position.z, p.z)
+      if (i) assert.ok(p.distanceTo(previous) < 0.055, kind)
+    }
+    const span = bounds.getSize(new Vector3())
+    assert.ok(span.x > 0.3 && span.z > 0.18 && span.y > 0.15, kind)
+  }
+})
+test('Fliers resume their frozen hover smoothly and center for attacks', () => {
+  const a = spawn('moth')
+  advance(a, 2, 0.1, 0, true, false)
+  const frozen = a.body.position.clone()
+  assert.ok(Math.abs(frozen.x) > 0.1)
+  advance(a, 6, 0.1, 0, true, false)
+  assert.ok(a.body.position.equals(frozen))
+  advance(a, 7, 0.1, 0, false, false)
+  assert.ok(a.body.position.equals(frozen))
+  for (let i = 1; i <= 30; i++) advance(a, 7 + i / 60, 1 / 60, 0, false, true)
+  assert.ok(Math.hypot(a.body.position.x, a.body.position.z) < 0.001)
+  const attack = { type: 'attack', m: a, aim: player }
+  stageCombat([attack])
+  strikeAt(a, attack, 7.5)
+  advance(a, 7.67, 0.17, 0, false, false)
+  assert.equal(a.body.position.x, 0)
+  advance(a, 8.2, 0.1, 0, false, false)
+  assert.ok(Math.hypot(a.body.position.x, a.body.position.z) > 0.1)
+})
 test('A tile drives the gait and returns all creatures to a settled stance', () => {
   for (const kind of [...Object.keys(foes), 'hound']) {
     const a = spawn(kind)
@@ -111,6 +205,26 @@ test('Lethal fireball and companion bites start the collapse at contact', () => 
     if (!hit.spell) assert.ok(a.body.position.x < -0.1)
     death.animate(death.t + death.duration, 1)
     assert.equal(a.material.uniforms.decay.value, 1)
+  }
+})
+test('Every defeat lands or dissipates, then takes its shadow with it', () => {
+  for (const kind of Object.keys(foes)) {
+    const a = spawn(kind)
+    const effect = defeat(a, 7)
+    for (let j = 0; j <= 40; j++) {
+      const u = j / 40
+      const last = a.body.quaternion.clone()
+      effect.animate(7 + u * effect.duration, u)
+      if (j) assert.ok(last.angleTo(a.body.quaternion) < 0.94, kind + ' snapped mid-fall')
+      if (j === 30) {
+        const bounds = new Box3().setFromObject(a.body, true)
+        if (kind === 'wraith') assert.ok(a.body.scale.x < 0.4)
+        else assert.ok(Math.abs(bounds.min.y) < 0.002, kind + ' missed the floor')
+      }
+    }
+    assert.equal(a.material.uniforms.decay.value, 1)
+    assert.equal(a.g.children[1].scale.x, 0)
+    effect.material.dispose()
   }
 })
 test('The hound watches visible threats without breaking defensive orders and keeps its heading when alone', () => {

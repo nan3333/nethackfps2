@@ -1,8 +1,10 @@
+import { revealChest } from './coffer.js'
 import { openCodex, studyDuration } from './study.js'
 import { townSquare } from './town.js'
 import { followHero, Orbit } from './camera.js'
 import { heroModel } from './heroes.js'
 import { firstPersonBow, looseArrow } from './bows.js'
+import { castingGlove, castPose, swingPose } from './firstPerson.js'
 import { treasures, codices, bowRange } from './loot.js'
 import { themes } from './themes.js'
 import { rig, advance, track, houndFacing, defeat, react, strikeAt } from './motion.js'
@@ -11,7 +13,8 @@ import * as T from 'three'
 import { materials } from './art.js'
 import { section, tile } from './dungeon.js'
 import { climbDuration, climbPose, grip, lantern } from './shaft.js'
-import { hand, model } from './models.js'
+import { gauntlet, hand, model } from './models.js'
+import { earlyModel } from './earlyCreatures.js'
 import { blessing, coronation, royalMagic, royalRush, royalTrail, spellTrace, tints } from './runes.js'
 import { rites } from './throne.js'
 import { forkedBolt, fadeBolt, spellEffect } from './magic.js'
@@ -79,6 +82,7 @@ export class View {
     this.camera.rotation.order = 'YXZ'
     this.chase = this.camera.clone()
     this.castSource = new T.Vector3()
+    this.variations = { swing: 0, shot: 0, cast: 0 }
     this.orbit = new Orbit()
     this.zoomStep = 0
     this.zoom = 0
@@ -193,6 +197,11 @@ export class View {
   }
   sync(game, events = []) {
     const { s, f } = game
+    const outfit = game.equipped('body')?.kind ?? 'tunic'
+    this.outfit = outfit
+    this.glove = this.bank['glove-' + outfit] ??= gauntlet(outfit)
+    if (this.arm) this.arm.geometry = this.glove
+    if (this.consumable) this.consumable.geometry = this.glove
     const traveled = this.f !== f
     if (traveled || events.some((e) => e.type === 'open' && e.kind === 'door')) {
       const { floorPlan, gridUV } = this.mat.uniforms
@@ -316,19 +325,8 @@ export class View {
             a.g.position.y = -2.3 * T.MathUtils.smoothstep(u, 0.18, 1)
           },
         })
-      } else if (picked && a.prize) {
-        this.scene.attach(a.prize)
-        this.effects.push({ g: a.prize, t: now, picked, from: a.prize.position.clone() })
-        this.effects.push({
-          g: a.g,
-          t: now,
-          duration: 0.46,
-          material: a.shine.material,
-          animate: (_, u) => {
-            a.g.position.y = -1.86 * u * u
-            a.shine.material.opacity = 1 - u
-          },
-        })
+      } else if (picked && a.reveal) {
+        a.reveal.collect(now)
       } else if (!traveled && (picked || o.kind === 'door'))
         this.effects.push({ g: a.g, t: now, picked, door: o.kind === 'door', from: a.g.position.clone() })
       else this.scene.remove(a.g)
@@ -337,18 +335,18 @@ export class View {
       if (o.hidden || this.actors.has(o)) continue
       const k = o.kind || 'hound',
         g = new T.Group(),
-        id = k + !!o.across
-      this.bank[id] ??= model(
-        k,
-        foes[k] || k === 'hound' || k === 'merchant' ? this.mat.actor : this.mat.world,
-        o.across
-      )
+        early = foes[k] && earlyModel(game, k),
+        id = early ? 'early-' + k : k + !!o.across
+      this.bank[id] ??= early
+        ? early(this.mat.actor, k)
+        : model(k, foes[k] || k === 'hound' || k === 'merchant' ? this.mat.actor : this.mat.world, o.across)
       const body = this.bank[id].clone()
       g.add(body)
       const living = foes[k] || k === 'hound' || k === 'merchant',
         loot = !living && (!!items[k] || k === 'gold')
       if (living || loot || k === 'chest') {
         const shadow = new T.Mesh(this.plane, this.shadow)
+        shadow.name = 'shadow'
         shadow.rotation.x = -Math.PI / 2
         shadow.position.y = 0.032
         shadow.scale.setScalar(living ? 2.9 : 1.7)
@@ -366,7 +364,10 @@ export class View {
         const star = this.sprite(g, 0xffed91, 0.15, 0.15, 0.95)
         star.position.y = 0.68
       }
-      if (k === 'chest') g.rotation.y = Math.PI / 5
+      if (k === 'chest') {
+        g.rotation.y = Math.PI / 5
+        g.getObjectByName('shadow').scale.set(1.53, 1.19, 1)
+      }
       if (k === 'altar') {
         const halo = this.sprite(g, 0xffb32b, 3.25, 3.25, 0.45)
         halo.position.y = 1.67
@@ -395,6 +396,9 @@ export class View {
         this.start = now
         this.motion = e.type
         this.actionKind = e.kind
+        // Advance only on a resolved action, independently of simulation RNG.
+        this.variant = this.variations[e.type] ?? 0
+        if (Object.hasOwn(this.variations, e.type)) this.variations[e.type] = (this.variant + 1) % 3
       }
       if (e.type === 'study' && !s.end) this.study = openCodex(this, e.kind, now)
       if (e.type === 'step') {
@@ -425,7 +429,8 @@ export class View {
         if (this.consumable) this.overlay.remove(this.consumable)
         this.motion = e.action
         this.consumableAt = now
-        this.consumable = this.bank[e.kind + '-held'] ??= hand(this.mat.hand, e.kind)
+        this.consumable = this.bank[e.kind + '-held'] ??= hand(this.mat.hand, e.kind, this.glove)
+        this.consumable.geometry = this.glove
         this.overlay.add(this.consumable)
       }
       if (e.type === 'attack' && e.aim) {
@@ -456,52 +461,11 @@ export class View {
   }
   openChest(o) {
     const actor = this.actors.get(o)
-    const { g, body } = actor
-    const lid = body.getObjectByName('lid')
-    const clasp = body.getObjectByName('clasp')
-    const k = o.inside
-    const prize = (this.bank[k + 'false'] ??= model(k, this.mat.world))
-    actor.prize = prize.clone()
-    actor.prize.visible = false
-    g.add(actor.prize)
-    actor.shine = this.sprite(g, 0xffad2a, 2.45, 2.1, 0)
-    actor.shine.position.y = 0.69
-    const dx = this.camera.position.x - g.position.x,
-      dz = this.camera.position.z - g.position.z
-    let facing = Math.atan2(dx, dz)
-    if (Math.hypot(dx, dz) < 1) {
-      facing = -this.yaw
-      g.position.x = this.camera.position.x + Math.sin(this.yaw) * 1.29
-      g.position.z = this.camera.position.z - Math.cos(this.yaw) * 1.29
-    }
-    this.opening = { actor, lid, clasp, facing, start: g.rotation.y, t: performance.now() / 1000 }
+    const item = (this.bank[o.inside + 'false'] ??= model(o.inside, this.mat.world))
+    actor.reveal = revealChest(this, actor, item.clone(), performance.now() / 1000)
+    this.opening = actor.reveal
   }
-  liftLid(t) {
-    const { actor, lid, clasp, facing, start, t: begin } = this.opening
-    const { g, prize, shine } = actor
-    const elapsed = t - begin
-    const ease = (a, b) => T.MathUtils.smoothstep(elapsed, a, b)
-    const focus = ease(0, 0.23)
-    const rise = ease(0.44, 0.82)
-    const angle = (diff) => Math.atan2(Math.sin(diff), Math.cos(diff))
-    g.rotation.y = start + angle(facing - start) * focus
-    clasp.rotation.x = -0.87 * ease(0.02, 0.17) + 0.7 * ease(0.28, 0.46)
-    lid.rotation.x = -1.87 * ease(0.14, 0.52) + 0.15 * ease(0.52, 0.65)
-    shine.material.opacity = ease(0.22, 0.54) * (0.96 - 0.38 * rise)
-    prize.visible = rise > 0
-    prize.position.set(0, 0.52 + rise * 0.68, 0.115)
-    prize.scale.setScalar(0.04 + 0.84 * rise)
-    prize.rotation.y = (1 - rise) * Math.PI * 0.86 - 0.16
-    const cam = this.camera
-    const weight = focus * (1 - ease(0.72, 0.95))
-    const dist = Math.hypot(cam.position.x - g.position.x, cam.position.z - g.position.z)
-    cam.rotation.y += weight * angle(facing - cam.rotation.y)
-    cam.rotation.x += weight * (-Math.atan2(0.85, dist) - cam.rotation.x)
-    this.arm.position.y -= 0.38 * weight
-    this.mat.uniforms.flash.value.copy(g.position).y = 1.12
-    this.mat.uniforms.flare.value.set(2.35, 1.16, 0.16).multiplyScalar(shine.material.opacity)
-  }
-  volley({ m, aim }, time) {
+  volley({ m, aim, rolling }, time) {
     const from = new T.Vector3(m.x * tile, 1.45, m.z * tile)
     const to = new T.Vector3(aim.x * tile, 1.51, aim.z * tile)
     const g = new T.Group()
@@ -525,9 +489,11 @@ export class View {
       },
       animate: (t, a) => {
         g.visible = t >= time
-        g.children.forEach((part, i) =>
-          part.position.lerpVectors(from, to, clamp((a - 0.14 - Math.max(0, i - 1) * 0.022) * 1.52))
-        )
+        g.children.forEach((part, i) => {
+          const progress = clamp((a - 0.14 - Math.max(0, i - 1) * 0.022) * 1.52)
+          part.position.lerpVectors(from, to, progress)
+          if (rolling) part.position.y += 0.85 * Math.sin(Math.PI * progress)
+        })
         head.material.opacity = core.material.opacity = clamp((1 - a) * 6)
       },
     })
@@ -660,8 +626,36 @@ export class View {
     this.overlay.clear()
     this.consumable = null
     this.held = this.nextWeapon
-    this.arm = this.bank['arm' + this.held] ??= hand(this.mat.hand, this.held)
+    this.arm = this.bank['arm' + this.held] ??= hand(this.mat.hand, this.held, this.glove)
+    this.arm.geometry = this.glove
     this.overlay.add(this.arm)
+  }
+  poseCast(game, time, active, narrow) {
+    this.casting = this.motion === 'cast' && time >= 0 && time < 0.41 && !game.s.end
+    if (this.casting && active === this.chase) {
+      this.hero.palm.localToWorld(this.castSource.set(0, 0.082, 0.101))
+    }
+    if (!this.casting || active === this.chase) {
+      this.castHand?.removeFromParent()
+      return
+    }
+    const glove = (this.bank['casting-' + this.outfit] ??= castingGlove(this.outfit))
+    if (!this.castHand) {
+      this.castHand = new T.Mesh(glove, this.mat.hand)
+      this.focus = new T.Mesh(new T.OctahedronGeometry(0.042), new T.MeshBasicMaterial())
+      this.focus.position.set(0.036, 0.138, -0.092)
+      this.castHand.add(this.focus)
+    }
+    if (!this.castHand.parent) this.overlay.add(this.castHand)
+    this.castHand.geometry = glove
+    castPose(this.castHand, time, this.variant, narrow)
+    this.focus.material.color.setHex(tints[this.actionKind] ?? 0x8dcaff)
+    this.focus.rotation.set(time * 12, time * 21, 0)
+    this.focus.scale.setScalar(
+      T.MathUtils.smoothstep(time, 0, 0.09) - T.MathUtils.smoothstep(time, 0.13, 0.245)
+    )
+    // The overlay camera shares the dungeon lens but has an identity transform.
+    this.focus.getWorldPosition(this.castSource).applyQuaternion(active.quaternion).add(active.position)
   }
   playerView(game, t, delta, motion) {
     const role = game.s.role
@@ -681,10 +675,17 @@ export class View {
     hero.root.position.set(x, motion.jump * 0.52, z)
     hero.root.rotation.y = Math.PI - this.yaw
     hero.wear(this.held, game.equipped('body')?.kind)
-    hero.pose(t, { ...motion, pitch: this.pitch, angle: 0 })
+    const resting =
+      t - (this.walk?.t ?? -1) > 0.48 &&
+      t - this.jumpStart > 0.7 &&
+      motion.elapsed > 0.6 &&
+      !this.consumable &&
+      !this.study
+    this.idle = T.MathUtils.damp(this.idle ?? 0, resting ? 1 : 0, resting ? 3 : 36, delta)
+    hero.pose(t, { ...motion, pitch: this.pitch, angle: 0, idle: this.idle })
     return this.chase
   }
-  render(game, t, delta, title = false) {
+  render(game, t, delta, titleCamera = null) {
     const trip = this.trip,
       progress = trip ? clamp((t - trip.time) / climbDuration) : 0
     if ((trip?.final && (progress >= 0.5 || trip.skip)) || this.town) {
@@ -702,29 +703,34 @@ export class View {
     }
     if (trip && progress >= 0.5 && this.f !== game.f) this.sync(game)
     const s = game.s,
-      cam = this.camera,
+      cam = titleCamera ?? this.camera,
       tm = swingTime(t - this.start, this.motion === 'swing' && this.landed)
     // Track the moving point along a tile, instead of accelerating toward each new cell.
     const stride = this.walk ? clamp(((t - this.walk.t) * 1000) / (this.walk.dodge ? 300 : stepMs)) : 1
     const step = Math.sin(Math.PI * stride) ** 2
     const dodge = this.walk?.dodge ? step : 0
+    const rollDirection = this.walk?.dodge ? this.walk.heading - this.yaw : 0
     const from = this.walk?.from ?? s
     const travel = 1 - Math.exp(-delta * 32)
     const flight = clamp((t - this.jumpStart) / 0.48)
     const jump = 4 * flight * (1 - flight)
     const landing = Math.sin(Math.PI * clamp((t - this.jumpStart - 0.48) / 0.13))
-    cam.position.x += (T.MathUtils.lerp(from.x, s.x, stride) * tile - cam.position.x) * travel
+    this.camera.position.x += (T.MathUtils.lerp(from.x, s.x, stride) * tile - this.camera.position.x) * travel
     const overPit = this.f.objects.some((o) => o.kind === 'down' && o.x === s.x && o.z === s.z)
-    cam.position.z +=
-      (T.MathUtils.lerp(from.z, s.z, stride) * tile + (overPit ? 0.99 * stride : 0) - cam.position.z) * travel
+    this.camera.position.z +=
+      (T.MathUtils.lerp(from.z, s.z, stride) * tile +
+        (overPit ? 0.99 * stride : 0) -
+        this.camera.position.z) *
+      travel
     const bob = this.headBob && !this.zoomStep && !trip ? step * (1 - jump) : 0
     const breathing = this.headBob ? Math.sin(t * 1.7) * 0.009 : 0
-    cam.position.y =
-      1.58 + breathing - bob * 0.028 + jump * 0.52 - landing * 0.07 - (this.headBob ? 0.12 * dodge : 0)
+    this.camera.position.y =
+      1.58 + breathing - bob * 0.028 + jump * 0.52 - landing * 0.07 - (this.headBob ? 0.22 * dodge : 0)
     const pick = this.motion === 'pickup' || this.motion === 'equip'
     const dip = Math.sin(clamp(tm / (pick ? 0.52 : 0.36)) * Math.PI)
     const swing = this.motion === 'swing' ? dip : 0
-    const reach = pick ? dip : 0
+    const collecting = this.chestPickup !== undefined && t - this.chestPickup < 0.46
+    const reach = pick && !collecting ? dip : 0
     // Keep low foes clear of the belt at melee distance. Ease out for manual pitches.
     const low =
       game.nearby(this.yaw)?.kind === 'chest' ||
@@ -735,24 +741,15 @@ export class View {
         return Math.abs(x) + Math.abs(z) === 1 && x * Math.sin(this.yaw) - z * Math.cos(this.yaw) > 0.79
       })
     const aim =
-      low && !trip && !title
+      low && !trip && !titleCamera
         ? 0.231 * (1 - T.MathUtils.smoothstep(Math.abs(this.pitch + 0.025), 0.065, 0.47))
         : 0
     this.lowAim += (aim - this.lowAim) * (1 - Math.exp(-delta * (low ? 9 : 3)))
-    cam.rotation.set(
+    this.camera.rotation.set(
       this.pitch - this.lowAim - reach * 0.17,
       -this.yaw,
       swing * 0.018 + bob * this.foot * 0.002
     )
-    if (title) {
-      const portrait = cam.aspect < 1.1
-      cam.position.set(
-        s.x * tile + 0.07 * Math.sin(t * 0.27),
-        1.39,
-        s.z * tile - (portrait ? 0 : 1.06) + 0.09 * Math.sin(t * 0.31)
-      )
-      cam.rotation.set(portrait ? -0.08 : -0.105, portrait ? 0 : Math.atan(cam.aspect * 0.286), 0)
-    }
     this.mat.uniforms.time.value = t
     const dust = this.dust.geometry.attributes.position
     this.dust.position.set(0, 0, 0)
@@ -788,7 +785,7 @@ export class View {
       const dx = cam.position.x - o.x * tile,
         dz = cam.position.z - o.z * tile
       const turn = Math.atan2(dx, dz)
-      if (a.prize) continue
+      if (a.reveal) continue
       const phase = t * 3 + o.x * 57
       if (
         k === 'altar' &&
@@ -827,8 +824,9 @@ export class View {
         }
       } else if (a.loot) {
         body.position.y =
-          (bowRange[k] ? 0.78 : k === 'crown' ? 0.56 : items[k]?.[1] === 'hand' ? 0.42 : 0.123) +
+          (bowRange[k] ? 0.78 : k === 'crown' ? 0.84 : items[k]?.[1] === 'hand' ? 0.42 : 0.123) +
           Math.sin(phase) * 0.065
+        if (k === 'crown') body.scale.setScalar(1.48)
         g.rotation.y = turn + Math.sin(t) * 0.32
         g.children[3].position.x = Math.sin(t * 2) * 0.19
       }
@@ -842,31 +840,34 @@ export class View {
     let active = cam
     this.zoom = T.MathUtils.damp(this.zoom, this.zoomStep, 17, delta)
     if (Math.abs(this.zoomStep - this.zoom) < 0.005) this.zoom = this.zoomStep
-    if (this.zoom > 0.24 && !title && !trip && !this.opening) {
+    if (this.zoom > 0.24 && !titleCamera && !trip && !this.opening && !collecting) {
       const direction = this.walk
         ? this.walk.heading - this.yaw + this.walk.turn * (1 - T.MathUtils.smoothstep(stride, 0, 0.47))
         : 0
-      const ramp = this.walk
-        ? T.MathUtils.smoothstep(t - this.walk.begin, 0, 0.076) *
-          (1 - T.MathUtils.smoothstep(t - this.walk.t - (this.walk.dodge ? 0.3 : stepMs / 1000), 0, 0.124))
-        : 0
+      const ramp =
+        this.walk && !this.walk.dodge
+          ? T.MathUtils.smoothstep(t - this.walk.begin, 0, 0.076) *
+            (1 - T.MathUtils.smoothstep(t - this.walk.t - stepMs / 1000, 0, 0.124))
+          : 0
       active = this.playerView(game, t, delta, {
         stride: ramp * Math.cos(direction),
         strafe: ramp * Math.sin(direction),
         phase: Math.PI * (stride + (this.foot > 0 ? 1 : 0)),
-        dodge,
+        roll: this.walk?.dodge ? stride : 0,
+        rollDirection,
         jump,
         landing,
         reach,
         motion: this.motion,
+        variant: this.variant,
         kind: this.actionKind,
         elapsed: tm,
         drink: T.MathUtils.smoothstep(useTime, 0, 0.34) - T.MathUtils.smoothstep(useTime, 0.69, 1),
         useTime,
       })
     } else this.boom = null
-    this.casting = active === this.chase && this.motion === 'cast' && tm <= 0.41
-    if (this.casting) this.hero.palm.localToWorld(this.castSource.set(0, 0.082, 0.101))
+    const narrow = clamp((1.36 - cam.aspect) / 0.96)
+    this.poseCast(game, tm, active, narrow)
     this.sparks(t)
     for (const actor of this.actors.values()) if (actor.g.visible) actor.aura?.(t)
     this.effects = this.effects.filter(
@@ -913,7 +914,6 @@ export class View {
         children[j].material.opacity = 1 - u
       }
     })
-    const narrow = clamp((1.36 - cam.aspect) / 0.96)
     const a = this.arm,
       slash = swing > 0 ? Math.sin(Math.PI * clamp((tm - 0.067) / 0.27)) : 0
     a.scale.setScalar(1 - narrow * 0.39)
@@ -929,7 +929,7 @@ export class View {
         0.06 * slash -
         0.31 * reach -
         step * 0.016 -
-        0.12 * dodge +
+        0.245 * dodge +
         0.038 * landing -
         0.055 * Math.sin(2 * Math.PI * flight) +
         0.063 * action,
@@ -939,6 +939,7 @@ export class View {
       -0.38 - swing * 0.87 - reach * 0.67 - action * 0.62,
       -0.16 + 0.34 * swing,
       0.18 -
+        0.62 * dodge * Math.sin(rollDirection) -
         narrow * 0.075 +
         1.54 * slash -
         0.42 * swing -
@@ -952,7 +953,8 @@ export class View {
         this.motion === 'shot' ? tm : 1,
         narrow,
         reach + action,
-        0.006 * Math.sin(2.5 * t) - step * 0.016 + 0.038 * landing
+        0.006 * Math.sin(2.5 * t) - step * 0.016 + 0.038 * landing,
+        this.variant
       )
     } else if (swing) {
       if (this.held === 'pike') {
@@ -968,6 +970,7 @@ export class View {
         a.rotation.y += 0.52 * slash
         a.rotation.z += 0.48 * slash
       }
+      swingPose(a, tm, this.variant, narrow)
     }
     if (this.consumable) {
       const eat = this.motion === 'eat'
@@ -1000,11 +1003,13 @@ export class View {
       climbPose(this, trip, progress)
       if (progress >= 1) this.trip = null
     }
-    if (this.opening) this.liftLid(t)
+    this.opening?.animate(t)
+    if (collecting)
+      this.arm.position.y -= 1.24 * (1 - T.MathUtils.smoothstep(t - this.chestPickup, 0.09, 0.46))
     const r = this.renderer
     r.clear()
     r.render(this.scene, active)
-    if (!title && (active === cam || this.study)) {
+    if (!titleCamera && (active === cam || this.study)) {
       this.mat.uniforms.handToWorld.value.copy(active.matrixWorld)
       r.clearDepth()
       r.render(this.overlay, this.eye)

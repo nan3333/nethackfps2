@@ -62,6 +62,60 @@ test('Every royal spell allows a full turn to respond, including after reload', 
   }
 })
 
+test('Ignoring Cinderfall at range lets the King close on a stationary Nightmare Hexblade', () => {
+  const g = Game.bossPractice(45, 'Hexblade', 'Test', 'Nightmare')
+  const king = g.boss
+  const bolt = () => g.act('cast', 'bolt').find((e) => e.type === 'hit').n
+  assert.equal(bolt(), 19)
+  assert.equal(king.aim.rite, 'fall')
+  assert.equal(bolt(), 10)
+  assert.equal(king.recovery, 0)
+  bolt()
+  assert.equal(king.aim.rite, 'charge')
+  assert.equal(g.s.z - king.z, 4)
+  bolt()
+  assert.equal(g.s.z - king.z, 1)
+  assert.equal(g.s.hp, 15)
+  for (let i = 0; i < 6 && !g.s.end; i++) bolt()
+  assert.equal(g.s.end, 'dead')
+  assert.ok(king.hp > 0)
+})
+
+test('The crown remembers consecutive spells across a reload, but movement and other spells reset it', () => {
+  const g = Game.bossPractice(2, 'Hexblade', 'Test', 'Nightmare')
+  g.act('cast', 'bolt')
+  const copy = new Game()
+  copy.restore(JSON.parse(JSON.stringify(g.s)))
+  const cast = (k) => copy.act('cast', k).find((e) => e.type === 'hit').n
+  copy.act('cast', 'bolt', Math.PI)
+  assert.equal(copy.s.turn, 1)
+  assert.equal(cast('bolt'), 10)
+  assert.equal(cast('lance'), 18)
+  assert.equal(cast('bolt'), 19)
+  copy.act('step', Math.PI)
+  assert.equal(cast('bolt'), 19)
+})
+
+test('Evading both warnings earns full damage during the stun even across the phase change', () => {
+  const g = Game.bossPractice(7, 'Hexblade', 'Test', 'Nightmare')
+  const king = g.boss
+  king.hp = 140
+  const bolt = (yaw) => g.act('cast', 'bolt', yaw).find((e) => e.type === 'hit').n
+  bolt(0)
+  g.act('step', Math.PI / 2)
+  assert.equal(king.recovery, 2)
+  g.act('step', -Math.PI / 2)
+  assert.equal(bolt(0), 19)
+  assert.equal(bolt(0), 10)
+  assert.ok(king.enraged)
+  assert.equal(king.aim.rite, 'charge')
+  g.act('step', Math.PI / 2)
+  assert.equal(king.recovery, 2)
+  assert.equal(bolt(-Math.PI * 0.75), 19)
+  assert.equal(bolt(-Math.PI * 0.75), 19)
+  assert.equal(g.s.hp, g.s.max)
+})
+
 test('Royal Charge locks its lane through a reload, stops at the wall and gives two free actions', () => {
   const g = hall()
   const { x, z } = g.boss
@@ -137,9 +191,10 @@ test('Directional dodges gain bow range in one turn and need four more turns to 
   }
 })
 
-test('Dodging respects enemies, doors, diagonal corners, traps and the arena boundary', () => {
+test('Dodging respects doors, diagonal corners, traps and the arena boundary', () => {
   const g = hall()
   const { x, z } = g.s
+  g.f.tiles[key(x, z - 2)] = '+'
   g.act('dodge', 0)
   assert.equal(g.s.turn, 0)
   assert.equal(g.boss.hp, g.boss.max)

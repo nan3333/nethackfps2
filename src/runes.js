@@ -87,34 +87,77 @@ function light(view, center, color, strength) {
   flare.value.set(c.r, c.g, c.b).multiplyScalar(strength)
 }
 
+// One camera-facing fan, with a bright narrow core inside each soft ray.
+// Depth testing lets the band and stones interrupt the light at its source.
+export function crownRays(parent, diameter) {
+  const rays = new T.Mesh(
+    new T.PlaneGeometry(diameter, diameter),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      uniforms: { time: { value: 0 }, intensity: { value: 1 } },
+      vertexShader: `
+      varying vec2 point;
+      void main(){
+        point=uv*2.-1.;
+        vec4 centre=modelViewMatrix*vec4(0.,0.,0.,1.);
+        centre.xy+=position.xy*length(modelMatrix[0].xyz);
+        gl_Position=projectionMatrix*centre;
+      }`,
+      fragmentShader: `
+      varying vec2 point;
+      uniform float time,intensity;
+      void main(){
+        float r=length(point);
+        if(r>.99||r<.055)discard;
+        float a=atan(point.x,point.y);
+        float upward=smoothstep(-.57,.84,point.y/r);
+        float phase=12.*a+.74*sin(5.*a+time*.39)+.53*sin(time*.63);
+        float line=.5+.5*cos(phase);
+        float span=.61+.21*cos(3.*a-time*.31)+.14*sin(7.*a+time*.57);
+        float fall=1.-smoothstep(.12,span,r);
+        float needles=pow(max(0.,.5+.5*cos(23.*a-time*.28)),34.);
+        float core=pow(max(0.,line),18.);
+        float rays=(.28*line*line+.43*core+.24*needles)*fall;
+        float aura=.19*exp(-5.*r);
+        float opacity=(rays*(.18+.82*upward)+aura)*smoothstep(.055,.185,r);
+        vec3 colour=mix(vec3(1.,.39,.058),vec3(1.,.88,.48),.29*core+.61*fall);
+        gl_FragColor=vec4(colour,opacity*intensity);
+      }`,
+    })
+  )
+  parent.add(rays)
+  return rays
+}
+
 export function coronation(view, actor) {
   const g = actor.g
   const halo = seal(0xffd469)
   halo.rotation.x = -Math.PI / 2
   g.add(halo)
-  const shafts = pieces(g, 9, 0xffaf31, new T.CylinderGeometry(0.074, 0.018, 1, 5, 1, true))
+  const rays = crownRays(g, 4.62)
+  const center = new T.Vector3()
   const star = g.children[3],
     haze = g.children[2]
   actor.aura = (t) => {
     halo.position.y = 0.07
     halo.rotation.z = t * 0.72
     halo.scale.setScalar(0.81 + 0.052 * Math.sin(t * 3))
-    star.position.set(0, 1 + 0.06 * Math.sin(t * 3), 0)
-    star.scale.set(0.38, 0.38, 1)
-    haze.position.y = 0.73
-    haze.scale.set(2.5, 3.2, 1)
-    haze.material.opacity = 0.65 + 0.1 * Math.sin(t * 4)
-    shafts.forEach((p, i) => {
-      const a = t * 0.6 + (i * tau) / shafts.length
-      p.scale.y = 1.85 + Math.sin(3 * a + t) * 0.74
-      p.position.set(0.43 * Math.cos(a), p.scale.y / 2, 0.43 * Math.sin(a))
-    })
-    shafts[0].material.opacity = 0.18
-    light(view, star.getWorldPosition(new T.Vector3()), 0xffab33, 2.6 + 0.36 * Math.sin(t * 4))
+    const y = actor.body.position.y + 0.244
+    rays.position.y = y
+    rays.material.uniforms.time.value = t
+    rays.material.uniforms.intensity.value = 0.83 + 0.09 * Math.sin(t * 2.6)
+    star.position.set(0, y + 0.18, 0)
+    star.scale.set(0.39, 0.39, 1)
+    haze.position.y = y
+    haze.scale.set(2.18, 2.31, 1)
+    haze.material.opacity = 0.37 + 0.07 * Math.sin(t * 3.1)
+    light(view, rays.getWorldPosition(center), 0xffab33, 1.54 + 0.21 * Math.sin(t * 3.1))
   }
   actor.disposeAura = () => {
-    g.remove(halo, ...shafts)
-    for (const mesh of [halo, shafts[0]]) {
+    g.remove(halo, rays)
+    for (const mesh of [halo, rays]) {
       mesh.geometry.dispose()
       mesh.material.dispose()
     }

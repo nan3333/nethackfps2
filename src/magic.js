@@ -119,7 +119,7 @@ export function spellEffect(view, kind, time, impact) {
   const dot = () => mesh(new T.OctahedronGeometry(0.1), 0xffdf89)
   const core = fire ? dot() : null
   const ring = mesh(new T.TorusGeometry(1, fire ? 0.038 : 0.014, 4, 32), tint)
-  const windup = view.hero?.root.visible ? 0.135 : 0
+  const windup = 0.135
   const start = new T.Vector3(-0.32, -0.22, -0.72).applyQuaternion(cam.quaternion).add(cam.position)
   for (let i = 0; i < (fire ? 15 : 26); i++) {
     if (fire) parts.push(dot())
@@ -147,7 +147,7 @@ export function spellEffect(view, kind, time, impact) {
     animate(_, a) {
       const fade = 1 - T.MathUtils.smoothstep(a, 0.45, 1)
       if (fire) {
-        if (windup && a < 0.335 && view.casting) start.copy(view.castSource)
+        if (a < 0.335 && view.casting) start.copy(view.castSource)
         const fly = T.MathUtils.clamp((a - windup) / (0.335 - windup), 0, 1)
         const blast = Math.max(0, (a - 0.335) / 0.665)
         core.position.lerpVectors(start, impact, fly)

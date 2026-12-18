@@ -32,17 +32,19 @@ function arrow(mat, kind) {
 export function bowModel(mat, kind) {
   const b = new Batch()
   const { wood, edge, gem, height, curve } = styles[kind]
-  b.rod([0, -0.125, 0], [0, 0.125, 0], 0.032, 0.032, wood, 3)
+  b.rod([0, -0.125, 0], [0, 0.125, 0], 0.032, 0.032, kind === 'briar' ? horn : wood, 3)
   for (let i = -5; i <= 5; i++) b.rod([0, i * 0.018, 0], [0, i * 0.018 + 0.009, 0], 0.035, 0.035, 0x37211b, 3)
   const bow = b.mesh(mat)
   for (const s of [-1, 1]) {
     const limb = new Batch()
+    const ember = kind === 'emberbow'
     let last = [0, s * 0.09, 0]
     for (let j = 1; j <= 10; j++) {
       const f = j / 10
-      const depth = curve * (f * f - (kind === 'emberbow' ? 0.38 : 0.13) * Math.sin(2 * Math.PI * f))
+      const depth =
+        curve * (f * f - (ember ? 0.48 : kind === 'yew' ? 0.035 : 0.19) * Math.sin(2 * Math.PI * f))
       const p = [0, s * (0.09 + (height - 0.09) * f), depth]
-      const r = 0.041 - 0.025 * f
+      const r = (ember ? 0.052 : 0.041) - (ember ? 0.034 : 0.025) * f
       limb.rod(last, p, r + 0.004, r, j === 1 || j === 4 || j === 10 ? gold : wood, 3)
       for (const side of [-1, 1]) {
         const a = [...last],
@@ -54,18 +56,44 @@ export function bowModel(mat, kind) {
       if (j === 3 || j === 7) {
         limb.ball(0, p[1], p[2], r * 2.5, r * 3.7, r * 2.8, gold)
         limb.ball(0, p[1], depth + r, 0.049, 0.069, 0.04, gem)
-        for (const side of [-1, 1])
-          limb.rod(
-            [side * r, p[1], depth],
-            [side * 0.062, p[1] + s * 0.072, depth - 0.035],
-            0.028,
-            0.001,
-            kind === 'briar' ? edge : horn
-          )
+        for (const side of [-1, 1]) {
+          const root = [side * r, p[1], depth]
+          if (kind === 'briar') {
+            for (let i = 0; i < 3; i++) {
+              const tip = [
+                side * (0.054 + 0.016 * i),
+                p[1] + s * (0.092 - i * 0.044),
+                depth - 0.042 - 0.023 * i,
+              ]
+              limb.rod(root, tip, 0.029, 0.001, i === 1 ? edge : 0x305836, 4, 4)
+              limb.rod([side * (r + 0.019), p[1], depth], tip, 0.006, 0.001, horn)
+            }
+          } else if (ember) {
+            const barb = [side * 0.058, p[1] + s * 0.051, depth - 0.093]
+            limb.rod(root, barb, 0.043, 0.019, 0x392431, 2, 5)
+            limb.rod(barb, [side * 0.046, p[1] + s * 0.101, depth - 0.119], 0.021, 0.001, edge, 2, 4)
+            limb.rod([side * (r + 0.019), p[1], depth], barb, 0.012, 0.002, gem)
+          } else {
+            // Slender swept brass ears, with space between the limb and tip.
+            const knee = [side * 0.042, p[1] + s * 0.054, depth - 0.07]
+            const tip = [side * 0.024, p[1] + s * 0.146, depth - 0.046]
+            limb.rod(root, knee, 0.022, 0.014, gold)
+            limb.rod(knee, tip, 0.015, 0.001, horn)
+            limb.rod(root, tip, 0.009, 0.003, iron)
+            limb.ball(...knee, 0.029, 0.036, 0.031, gem)
+          }
+        }
       }
       last = p
     }
-    limb.rod(last, [0, s * (height + 0.06), curve - 0.017], 0.021, 0.002, horn)
+    limb.rod(
+      last,
+      [0, s * (height + 0.073), curve - (ember ? 0.078 : 0.028)],
+      0.026,
+      0.002,
+      ember ? edge : horn
+    )
+    limb.rod([0, s * (height - 0.011), curve], [0, s * (height + 0.014), curve], 0.023, 0.021, gold)
     const part = limb.mesh(mat)
     part.name = 'limb' + s
     bow.add(part)
@@ -119,15 +147,25 @@ export function drawingHand(mat) {
   return b.mesh(mat)
 }
 
-export function firstPersonBow(arm, kind, t, narrow, lower, bob) {
+// Roll about the arrow shaft so the string follows a high or low draw.
+export function bowCant(variant) {
+  return variant === 1 ? 0.51 : variant === 2 ? -0.39 : 0
+}
+
+export function firstPersonBow(arm, kind, t, narrow, lower, bob, variant = 0) {
   const lift = ease(t, 0, 0.13) - ease(t, 0.21, 0.445)
   const kick = ease(t, arrowRelease, 0.21) - ease(t, 0.21, 0.32)
+  const cant = bowCant(variant)
   arm.position.set(
-    (0.34 - 0.17 * lift) * (1 - 0.55 * narrow),
-    -0.2 + 0.055 * lift - 0.42 * lower + bob,
+    (0.34 - (0.17 - 0.076 * cant) * lift) * (1 - 0.55 * narrow),
+    -0.2 + (0.055 + 0.16 * cant) * lift - 0.42 * lower + bob - 0.064 * cant * kick,
     -0.83 - 0.107 * lift + 0.055 * kick
   )
-  arm.rotation.set(-0.12 + 0.12 * lift + 0.11 * kick, 0.39 - 0.34 * lift, 0.41 - 0.33 * lift - 0.27 * lower)
+  arm.rotation.set(
+    -0.12 + 0.12 * lift + 0.11 * kick,
+    0.39 - 0.34 * lift,
+    0.41 - 0.33 * lift - 0.27 * lower + cant * (lift + 0.24 * kick)
+  )
   const nock = poseBow(arm.getObjectByName('bow'), kind, t)
   const hand = arm.getObjectByName('draw')
   const grip = ease(t, 0, 0.072) - ease(t, arrowRelease, 0.31)
@@ -169,8 +207,14 @@ export function looseArrow(view, shot, time, target) {
     animate(now) {
       const flight = (now - time - arrowRelease) / (shot.contact - arrowRelease)
       g.visible = flight >= 0
-      if (!launched && view.hero?.root.visible)
-        view.hero.root.getObjectByName('nocked')?.getWorldPosition(origin)
+      if (!launched) {
+        if (view.hero?.root.visible) view.hero.root.getObjectByName('nocked')?.getWorldPosition(origin)
+        else {
+          const nock = view.arm.getObjectByName('nocked')
+          if (nock)
+            nock.getWorldPosition(origin).applyQuaternion(view.camera.quaternion).add(view.camera.position)
+        }
+      }
       if (!g.visible) return
       launched = true
       const arc = 0.075 * shot.range

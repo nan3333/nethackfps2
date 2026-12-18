@@ -1,3 +1,4 @@
+import { Object3D } from 'three'
 import { Batch } from './art.js'
 
 const bone = 0xffe9bc,
@@ -23,17 +24,23 @@ export function segment(parent, batch, name, pivot) {
   for (let node = parent; node.name; node = node.parent) part.position.sub(node.position)
   return part
 }
+// Pointed legs end in the shin mesh, with no separate boot to plant.
+export function legTip(shin, knee, foot) {
+  const tip = new Object3D()
+  tip.name = shin.name.replace('knee', 'foot')
+  tip.position.set(foot[0] - knee[0], foot[1] - knee[1], foot[2] - knee[2])
+  shin.add(tip)
+}
 function eye(b, x, y, z, r, color) {
-  b.ball(x, y, z, r * 1.27, r * 1.22, r, ebony, 4, 0, 0, 0, 1)
-  b.ball(x, y, z + r * 0.24, r, r, r * 0.78, color, 5, 0, 0, 0, 1)
-  b.ball(x, y, z + r * 0.55, r * 0.29, r * 0.89, r * 0.2, ebony)
-  b.ball(x - r * 0.18, y + r * 0.22, z + r * 0.61, r * 0.2, r * 0.21, r * 0.12, 0xfff4db, 5)
+  const tilt = Math.sign(x) * 0.34
+  b.ball(x, y, z, r * 1.24, r * 0.87, r, 0x0f0b11, 4, 0, 0, tilt, 1)
+  b.ball(x, y, z + r * 0.42, r * 0.75, r * 0.37, r * 0.33, color, 5, 0, 0, tilt)
 }
 function spider(mat) {
-  const shell = 0x47354b,
-    ridge = 0x986656,
+  const shell = 0x31283b,
+    ridge = 0x82544e,
     leg = 0x312139,
-    red = 0xed4419
+    red = 0x8a2126
   const b = new Batch()
   b.ball(0, 0.57, -0.39, 1.04, 1, 1.27, shell, 4, 0, 0, 0, 1)
   b.ball(0, 0.46, 0.19, 0.81, 0.69, 0.86, leg, 2, 0, 0, 0, 1)
@@ -61,7 +68,16 @@ function spider(mat) {
     eye(head, s * 0.295, 0.62, 0.696, 0.111, glow)
     eye(head, s * 0.207, 0.747, 0.646, 0.089, glow)
     eye(head, s * 0.344, 0.713, 0.551, 0.066, glow)
+    head.rod([s * 0.036, 0.677, 0.761], [s * 0.37, 0.83, 0.521], 0.047, 0.012, leg)
     const jaw = new Batch()
+    for (let j = 0; j < 3; j++)
+      jaw.rod(
+        [s * (0.119 + j * 0.039), 0.364, 0.834],
+        [s * (0.055 + j * 0.047), 0.23 + j * 0.026, 0.913],
+        0.021,
+        0.002,
+        bone
+      )
     jaw.ball(s * 0.162, 0.389, 0.748, 0.266, 0.228, 0.255, red, 4, 0, 0, 0, 1)
     jaw.rod([s * 0.176, 0.38, 0.775], [s * 0.211, 0.259, 0.924], 0.095, 0.059, bone)
     jaw.rod([s * 0.211, 0.259, 0.924], [s * 0.095, 0.162, 0.922], 0.061, 0.001, 0xd59c65)
@@ -96,7 +112,7 @@ function spider(mat) {
         const p = onLeg(u)
         shin.rod(p, [p[0] + s * 0.09, p[1] + 0.075, p[2]], 0.031, 0.001, ridge)
       }
-      segment(upper, shin, 'knee' + s + ':' + i, bend)
+      legTip(segment(upper, shin, 'knee' + s + ':' + i, bend), bend, foot)
     }
   }
   joint(root, head, 'head', 0, 0.5, 0.32)
@@ -104,112 +120,145 @@ function spider(mat) {
 }
 function quadruped(mat, dog) {
   const b = new Batch(),
-    fur = dog ? 0x776961 : 0xb03719,
-    light = dog ? 0xe5c59b : 0xff8e24
-  const back = dog ? 0x3b3233 : 0x531e27,
-    h = dog ? 0.68 : 0.338
-  b.ball(0, h, -0.06, 0.84, dog ? 0.83 : 0.573, 1.38, fur, 4, 0, 0, 0, 1)
-  b.ball(0, h - 0.107, 0.061, 0.73, dog ? 0.72 : 0.438, 1.34, light, 4, 0, 0, 0, 1)
-  b.ball(0, h + 0.122, -0.21, 0.68, dog ? 0.667 : 0.416, 1.12, back, 4, 0, 0, 0, 1)
+    fur = dog ? 0x716356 : 0x65252a,
+    light = dog ? 0xaa967c : 0xa04424,
+    back = dog ? 0x393336 : 0x321b27,
+    h = dog ? 0.704 : 0.338
   if (dog) {
-    b.ball(0, 0.816, 0.351, 0.918, 0.93, 0.719, fur, 4, 0, 0, 0, 1)
-    b.rod([0, 1.076, 0.466], [0, 0.472, 0.584], 0.387, 0.061, light, 4)
-    b.rod([0, 0.893, 0.434], [0, 1.03, 0.502], 0.41, 0.392, 0x852322, 3, 10)
-    b.ball(0, 0.881, 0.848, 0.182, 0.181, 0.055, brass, 2)
+    // Deep breast, hollow flanks and a pronounced pelvic ridge.
+    b.ball(0, 0.66, 0.209, 0.507, 0.684, 0.886, fur, 4, 0, 0, 0, 1)
+    b.ball(0, 0.737, -0.236, 0.362, 0.404, 0.849, fur, 4, 0, 0, 0, 1)
+    b.ball(0, 0.729, -0.512, 0.46, 0.465, 0.446, fur)
+    b.rod([0, 0.884, -0.583], [0, 0.929, 0.283], 0.119, 0.157, back, 4)
+    b.rod([0, 0.679, 0.293], [0, 1.04, 0.538], 0.244, 0.164, fur, 4)
+    b.rod([0, 0.964, 0.598], [0, 0.366, 0.465], 0.15, 0.024, light, 4)
+    for (const s of sides) {
+      for (let i = 0; i < 4; i++) {
+        const x = s * (0.241 - i * i * 0.006),
+          z = 0.222 - i * 0.085
+        b.rod([x * 0.79, 0.884, z], [x, 0.661, z - 0.041], 0.029, 0.021, 0x8d7e69, 4, 5)
+        b.rod([x, 0.661, z - 0.041], [x * 0.75, 0.486 + i * 0.018, z + 0.037], 0.021, 0.009, 0x8d7e69, 4, 5)
+      }
+      for (let j = 0; j < 5; j++) {
+        const z = 0.386 - j * 0.144
+        b.rod([s * 0.094, 0.945, z], [s * 0.187, 0.81 - j * 0.013, z - 0.172], 0.063, 0.002, back, 4, 5)
+      }
+    }
   } else {
+    b.ball(0, h, -0.076, 0.744, 0.549, 1.436, fur, 4, 0, 0, 0, 1)
+    b.ball(0, h - 0.109, 0.031, 0.641, 0.415, 1.289, light)
     for (let i = 0; i < 8; i++) {
-      const z = 0.353 - i * 0.13,
-        y = 0.619 - 0.19 * (z + 0.1) ** 2
-      b.rod([0, y, z], [0, y + 0.29 - i * 0.021, z - 0.13], 0.106, 0.001, i % 2 ? glow : light, 4, 5)
+      const z = 0.371 - i * 0.129,
+        y = 0.576 - 0.29 * z * z
+      b.rod([0, y, z], [0, y + 0.359 - i * 0.028, z - 0.243], 0.12, 0.001, back, 4, 5)
+      for (const s of sides) {
+        b.rod([0, y, z], [s * 0.375, 0.407, z - 0.072], 0.098, 0.044, back, 4, 5)
+        b.rod([s * 0.248, 0.478, z], [s * 0.408, 0.454, z - 0.137], 0.038, 0.002, i % 2 ? glow : light, 5)
+      }
     }
   }
-  for (const s of sides)
-    for (let i = 0; i < 5; i++) {
-      const z = 0.28 - i * 0.174
-      if (dog) b.rod([s * 0.24, 0.99, z], [s * 0.383, 0.745, z - 0.16], 0.093, 0.002, back, 4)
-      else b.ball(s * 0.339, 0.444, z, 0.114, 0.077, 0.116, i % 2 ? light : glow, 5)
-    }
-  const root = b.mesh(mat)
-  const head = new Batch(),
+  const root = b.mesh(mat),
+    head = new Batch(),
     jaw = new Batch()
-  const y = dog ? 1.135 : 0.46,
-    z = dog ? 0.636 : 0.602
-  head.ball(0, y, z, dog ? 0.784 : 0.943, dog ? 0.737 : 0.459, 0.757, fur, 4, 0, 0, 0, 1)
-  head.ball(0, y - 0.047, z + 0.248, dog ? 0.48 : 0.88, dog ? 0.329 : 0.256, 0.544, light, 4, 0, 0, 0, 1)
+  const y = dog ? 1.026 : 0.443,
+    z = dog ? 0.647 : 0.576,
+    mouth = y - 0.106
   if (dog) {
-    head.ball(0, y - 0.014, z + 0.491, 0.261, 0.16, 0.162, ebony, 3, 0, 0, 0, 1)
-    head.rod([0, y + 0.302, z + 0.103], [0, y + 0.024, z + 0.43], 0.087, 0.061, light, 4)
+    head.ball(0, y, z, 0.508, 0.476, 0.551, fur, 4, 0, 0, 0, 1)
+    head.rod([0, y - 0.014, z + 0.117], [0, y - 0.065, z + 0.494], 0.145, 0.078, light, 4, 7)
+    head.ball(0, y - 0.039, z + 0.49, 0.184, 0.138, 0.141, ebony, 3, 0, 0, 0, 1)
+    head.rod([0, y + 0.097, z + 0.151], [0, y - 0.026, z + 0.431], 0.074, 0.059, fur, 4, 5)
+    jaw.rod([0, mouth - 0.033, z + 0.041], [0, mouth - 0.053, z + 0.468], 0.108, 0.048, light, 4)
+    jaw.rod([0, mouth, z + 0.134], [0, mouth - 0.021, z + 0.482], 0.087, 0.036, ebony)
   } else {
-    head.rod([0, y + 0.115, z + 0.28], [0, y + 0.054, z + 0.491], 0.089, 0.044, fur, 4)
+    head.ball(0, y, z, 0.881, 0.464, 0.718, fur, 4, 0, 0, 0, 1)
+    head.rod([0, y - 0.016, z + 0.124], [0, y - 0.042, z + 0.547], 0.204, 0.121, back, 4, 6)
+    // Broad maxilla behind the curved tooth row, visible from above.
+    head.ball(0, y - 0.019, z + 0.29, 0.747, 0.217, 0.496, fur, 4, 0, 0, 0, 1)
+    jaw.ball(0, mouth - 0.041, z + 0.215, 0.672, 0.166, 0.671, 0x240e19, 4, 0, 0, 0, 1)
+    jaw.ball(0, mouth - 0.112, z + 0.19, 0.689, 0.143, 0.694, light)
   }
-  const mouth = y - 0.127
-  jaw.ball(0, mouth - 0.046, z + 0.234, dog ? 0.428 : 0.81, 0.172, 0.56, ebony, 4, 0, 0, 0, 1)
-  jaw.ball(0, mouth - 0.114, z + 0.198, dog ? 0.414 : 0.793, 0.157, 0.575, light, 4, 0, 0, 0, 1)
-  jaw.ball(0, mouth - 0.051, z + 0.461, 0.17, 0.065, 0.192, 0xc83c40)
   for (const s of sides) {
     if (dog) {
-      head.rod([s * 0.214, y + 0.184, z - 0.044], [s * 0.316, y + 0.557, z - 0.112], 0.178, 0.004, back, 4, 5)
+      const rim = [s * 0.177, y + 0.143, z - 0.035],
+        tip = [s * 0.279, y + (s > 0 ? 0.297 : 0.441), z - 0.123]
+      head.rod(rim, tip, 0.111, s > 0 ? 0.055 : 0.003, back, 4, 5)
+      if (s > 0) head.rod(tip, [0.358, y + 0.224, z - 0.007], 0.058, 0.004, fur, 4, 5)
       head.rod(
-        [s * 0.23, y + 0.253, z + 0.024],
-        [s * 0.3, y + 0.469, z - 0.043],
-        0.093,
-        0.002,
-        0xb36956,
-        4,
-        5
+        [s * 0.182, y + 0.153, z + 0.057],
+        [tip[0] * 0.95, tip[1] - 0.035, tip[2] + 0.034],
+        0.054,
+        0.003,
+        0x8a5c50,
+        4
       )
       for (let i = 0; i < 3; i++)
         head.rod(
-          [s * 0.246, y + 0.098 - i * 0.09, z],
-          [s * (0.49 - i * 0.027), y - 0.023 - i * 0.128, z - 0.078],
-          0.142,
-          0.004,
+          [s * 0.17, y + 0.053 - i * 0.067, z],
+          [s * (0.297 - i * 0.016), y - 0.069 - i * 0.097, z - 0.112],
+          0.085,
+          0.003,
           i === 2 ? light : fur,
           4
         )
-      head.rod([s * 0.075, y + 0.116, z + 0.302], [s * 0.316, y + 0.19, z + 0.177], 0.052, 0.074, back, 4)
-      eye(head, s * 0.182, y + 0.058, z + 0.281, 0.139, [1.32, 0.74, 0.13])
+      head.rod([s * 0.047, y + 0.102, z + 0.228], [s * 0.22, y + 0.068, z + 0.098], 0.032, 0.051, back, 4)
+      // A tired amber iris and a small catchlight distinguish the stray from a hostile.
+      head.ball(s * 0.132, y + 0.045, z + 0.205, 0.105, 0.082, 0.067, ebony, 4, 0, 0, -s * 0.15, 1)
+      head.ball(s * 0.128, y + 0.043, z + 0.233, 0.054, 0.059, 0.022, 0xba7b35, 5)
+      head.ball(s * 0.126, y + 0.047, z + 0.241, 0.033, 0.046, 0.014, 0x140f0c, 5)
+      head.ball(s * 0.12, y + 0.058, z + 0.249, 0.014, 0.014, 0.007, 0xffe5b9, 5)
     } else {
-      eye(head, s * 0.291, y + 0.114, z + 0.177, 0.232, [1.76, 0.819, 0.088])
-      for (let i = 0; i < 3; i++) {
-        head.rod(
-          [s * 0.369, y + 0.045 - i * 0.04, z - 0.067],
-          [s * (0.632 - i * 0.031), y + 0.234 - i * 0.157, z - 0.17],
-          0.077,
-          0.014,
-          0xe63619,
-          4
-        )
-        head.ball(s * (0.632 - i * 0.031), y + 0.234 - i * 0.157, z - 0.17, 0.061, 0.061, 0.061, glow)
+      eye(head, s * 0.255, y + 0.082, z + 0.258, 0.188, glow)
+      head.rod([s * 0.093, y + 0.106, z + 0.326], [s * 0.471, y + 0.235, z - 0.007], 0.058, 0.081, back, 4, 5)
+      head.rod([s * 0.47, y + 0.235, z], [s * 0.599, y + 0.394, z - 0.311], 0.085, 0.001, 0xb08864)
+      for (let j = 0; j < 3; j++) {
+        const a = [s * 0.321, y + 0.04 - j * 0.046, z - 0.027],
+          tip = [s * (0.733 - j * 0.057), y + 0.227 - j * 0.159, z - 0.306]
+        head.rod(a, tip, 0.091, 0.003, j === 1 ? light : back, 4, 5)
+        head.rod([s * 0.397, a[1], z], tip, 0.019, 0.001, glow, 5, 4)
       }
-      head.ball(s * 0.084, y + 0.027, z + 0.479, 0.041, 0.034, 0.031, ebony)
-    }
-    for (let i = 0; i < 3; i++) {
-      const x = s * ((dog ? 0.127 : 0.223) - i * 0.049)
-      head.rod([x, mouth + 0.032, z + 0.439], [x, mouth - (i ? 0.061 : 0.116), z + 0.47], 0.031, 0.001, bone)
+      head.ball(s * 0.059, y + 0.008, z + 0.548, 0.041, 0.048, 0.041, ebony)
+      for (let j = 0; j < 6; j++) {
+        const x = s * (0.036 + j * 0.051),
+          d = z + 0.526 - j * j * 0.007
+        const prev = j === 0 ? 0 : s * (0.036 + (j - 1) * 0.051)
+        const depth = z + 0.526 - Math.max(0, j - 1) ** 2 * 0.007
+        head.rod([prev, mouth + 0.066, depth], [x, mouth + 0.066, d], 0.049, 0.05, 0x58202a, 4, 6)
+        jaw.rod([prev, mouth - 0.121, depth - 0.031], [x, mouth - 0.121, d - 0.031], 0.04, 0.04, fur, 4, 6)
+        head.rod(
+          [x, mouth + 0.052, d],
+          [x * 0.936, mouth - (j === 3 ? 0.153 : 0.079), d + 0.046],
+          0.033,
+          0.001,
+          bone
+        )
+        jaw.rod([x, mouth - 0.106, d - 0.034], [x * 1.024, mouth - 0.018, d + 0.019], 0.023, 0.001, bone)
+      }
     }
     for (let i = 0; i < 2; i++) {
       const limb = new Batch(),
         front = i === 0,
-        hip = [s * 0.251, h, front ? 0.328 : -0.452]
-      const knee = [s * (dog ? 0.307 : 0.514), dog ? 0.356 : 0.192, hip[2] + (front ? -0.084 : 0.128)]
-      const ankle = [s * (dog ? 0.314 : 0.579), 0.099, hip[2] + (front ? 0.094 : -0.115)]
-      limb.rod(hip, knee, dog ? 0.173 : 0.119, dog ? 0.129 : 0.079, fur, 4)
+        hip = [s * (dog ? 0.173 : 0.251), h, front ? 0.328 : -0.452]
+      const knee = [s * (dog ? 0.193 : 0.514), dog ? 0.356 : 0.192, hip[2] + (front ? -0.084 : 0.128)]
+      const ankle = [s * (dog ? 0.194 : 0.579), 0.099, hip[2] + (front ? 0.094 : -0.115)]
+      limb.rod(hip, knee, dog ? 0.112 : 0.119, dog ? 0.061 : 0.079, fur, 4)
       const upper = joint(root, limb, 'leg' + s + ':' + i, ...hip)
       const shin = new Batch()
-      shin.rod(knee, ankle, dog ? 0.108 : 0.079, dog ? 0.078 : 0.053, light, 4)
-      shin.ball(...ankle, dog ? 0.24 : 0.152, 0.16, 0.242, light)
+      shin.rod(knee, ankle, dog ? 0.058 : 0.079, dog ? 0.043 : 0.053, light, 4)
+      const paw = dog ? shin : new Batch()
+      paw.ball(...ankle, dog ? 0.143 : 0.152, 0.124, 0.242, light)
       for (let j = -1; j <= 1; j++) {
         const x = ankle[0] + j * 0.057
-        shin.rod(
+        paw.rod(
           [x, 0.079, ankle[2] + 0.05],
           [x + j * 0.046, 0.018, ankle[2] + (dog ? 0.158 : 0.21)],
-          dog ? 0.036 : 0.029,
+          dog ? 0.023 : 0.029,
           0.008,
-          dog ? ebony : light
+          dog ? ebony : bone
         )
       }
-      segment(upper, shin, 'knee' + s + ':' + i, knee)
+      const lower = segment(upper, shin, 'knee' + s + ':' + i, knee)
+      if (!dog) segment(lower, paw, 'foot' + s + ':' + i, ankle)
     }
   }
   const skull = joint(root, head, 'head', 0, y, z - 0.23)
@@ -219,13 +268,13 @@ function quadruped(mat, dog) {
     p = [0, h, -0.49]
   for (let i = 0; i < 5; i++) {
     const tail = new Batch(),
-      end = [0, p[1] + (dog ? 0.18 : i < 2 ? -0.102 : -0.013), p[2] - (dog ? 0.158 : 0.213)]
+      end = [0, p[1] + (dog ? -0.156 + i * 0.037 : i < 2 ? -0.102 : -0.013), p[2] - (dog ? 0.158 : 0.213)]
     tail.rod(
       p,
       end,
-      0.188 - i * 0.036,
-      0.156 - i * 0.036,
-      dog ? (i > 2 ? light : back) : i % 2 ? light : fur,
+      dog ? 0.074 - i * 0.013 : 0.188 - i * 0.036,
+      dog ? 0.062 - i * 0.013 : 0.156 - i * 0.036,
+      dog ? (i > 2 ? light : back) : i % 2 ? back : fur,
       4
     )
     if (!dog) tail.rod(p, [0, p[1] + 0.19 - i * 0.029, p[2] - 0.062], 0.06, 0.001, glow)
@@ -242,8 +291,8 @@ export function beast(kind, mat) {
   return quadruped(mat, kind === 'hound')
 }
 function wraith(mat) {
-  const cloth = 0x29253f,
-    fold = 0x463d68,
+  const cloth = 0x1d1b31,
+    fold = 0x403254,
     blue = 0x258385
   const b = new Batch()
   b.rod([0, 0.76, 0], [0, 1.32, 0], 0.231, 0.441, cloth, 4, 9)
@@ -268,6 +317,27 @@ function wraith(mat) {
   head.rod([0, 1.84, -0.05], [0, 2.064, -0.424], 0.329, 0.041, fold, 4, 8)
   head.ball(0, 1.589, 0.203, 0.658, 0.707, 0.462, 0x0c0a19, 4, 0, 0, 0, 1)
   for (const s of sides) {
+    for (let i = 0; i < 3; i++) {
+      const x = s * (0.219 + 0.051 * i)
+      head.rod(
+        [x, 1.749, 0.19],
+        [x * 1.39, 2.205 - i * 0.11, -0.055],
+        0.072,
+        0.001,
+        i === 1 ? blue : cloth,
+        4,
+        5
+      )
+      b.rod(
+        [s * (0.255 + 0.071 * i), 1.31, 0.133],
+        [s * (0.443 + i * 0.073), 0.788 + i * 0.127, 0.197],
+        0.087,
+        0.002,
+        fold,
+        4,
+        5
+      )
+    }
     head.rod([0, 1.969, 0.275], [s * 0.315, 1.691, 0.32], 0.075, 0.069, fold, 4)
     head.rod([s * 0.315, 1.691, 0.32], [s * 0.281, 1.239, 0.37], 0.074, 0.007, blue)
     head.ball(s * 0.127, 1.646, 0.414, 0.154, 0.052, 0.043, ghost, 5, 0, 0, s * 0.31)
@@ -330,16 +400,32 @@ export function regalia(chest, head, arms, kind) {
   const trim = king ? 0xffcb57 : goblin ? brass : 0xb8cfde,
     metal = king ? 0x45242a : 0x303747
   if (goblin) {
+    // A scavenged jawbone lashed over one shoulder, and a hooked chopping edge.
+    for (let i = 0; i < 5; i++) {
+      const x = 0.22 + 0.083 * i,
+        y = 1.33 - 0.026 * i
+      chest.rod([x, y, 0.163], [x + 0.174, y + 0.25 - i * 0.023, 0.199], 0.07, 0.004, 0xa89979, 4, 5)
+      chest.rod([x, y, 0.18], [x + 0.079, y - 0.226, 0.27], 0.081, 0.001, 0x432c30, 4, 5)
+    }
+    const hook = arms[0]
+    hook.quad(
+      [-0.65, 1.283, 0.59],
+      [-0.832, 1.348, 0.641],
+      [-0.995, 1.929, 0.837],
+      [-0.767, 1.722, 0.746],
+      0x523638
+    )
+    hook.rod([-0.831, 1.346, 0.651], [-0.995, 1.929, 0.837], 0.036, 0.002, 0xc5afa0, 2, 4)
     // Layered crimson neck wrap, teeth and a stitched cuirass.
-    chest.rod([0, 1.129, 0.017], [0, 1.258, 0.017], 0.362, 0.398, 0xa31d20, 4, 9)
+    chest.rod([0, 1.129, 0.017], [0, 1.258, 0.017], 0.362, 0.398, 0x651b24, 4, 9)
     for (let i = -2; i <= 2; i++) {
       chest.rod([i * 0.069, 1.158, 0.361], [i * 0.081, 1.01 + 0.018 * Math.abs(i), 0.378], 0.037, 0.003, bone)
       chest.box(i * 0.085, 0.911, 0.285 - Math.abs(i) * 0.017, 0.052, 0.018, 0.038, brass, 2, 0, 0, 0.38)
     }
-    head.rod([0, 1.437, 0.537], [0, 1.336, 0.544], 0.046, 0.036, 0x688141, 4, 5)
+    head.rod([0, 1.437, 0.537], [0, 1.336, 0.544], 0.046, 0.036, 0x47532e, 4, 5)
     for (const s of sides) {
       head.ball(s * 0.051, 1.39, 0.526, 0.037, 0.029, 0.028, ebony)
-      head.rod([s * 0.137, 1.426, 0.438], [s * 0.262, 1.484, 0.351], 0.039, 0.068, 0x728b32, 4, 5)
+      head.rod([s * 0.137, 1.426, 0.438], [s * 0.262, 1.484, 0.351], 0.039, 0.068, 0x536338, 4, 5)
       head.rod([s * 0.357, 1.413, 0.171], [s * 0.394, 1.313, 0.17], 0.017, 0.017, brass)
       head.ball(s * 0.394, 1.302, 0.17, 0.064, 0.087, 0.065, trim)
       for (let j = 0; j < 3; j++)
@@ -357,7 +443,7 @@ export function regalia(chest, head, arms, kind) {
         [0.036, 1.89 - i * 0.012, 0.149 - i * 0.08],
         0.079,
         0.009,
-        i % 2 ? 0x8f2225 : 0xc84022,
+        i % 2 ? 0x451e23 : 0x6f2921,
         4,
         5
       )
@@ -404,11 +490,26 @@ export function regalia(chest, head, arms, kind) {
           [0, 2.165 - j * 0.019, 0.164 - j * 0.095],
           0.098,
           0.054,
-          j % 2 ? 0x992323 : 0xc64931,
+          j % 2 ? 0x3c1b28 : 0x641728,
           4,
           5
         )
     const shield = arms[1]
+    for (const s of sides) {
+      for (let i = 0; i < 3; i++) {
+        const x = 0.626 + s * (0.093 + i * 0.065)
+        shield.rod(
+          [x, 1.046 - i * 0.061, 0.578],
+          [x - s * 0.077, 0.531 + i * 0.088, 0.548],
+          0.045,
+          0.001,
+          king ? 0xb37334 : 0x6b7a89,
+          2,
+          4
+        )
+      }
+      shield.rod([0.627, 1.006, 0.601], [0.626 + s * 0.223, 1.217, 0.479], 0.041, 0.007, trim)
+    }
     const rim = [
       [0.335, 1.149],
       [0.626, 1.264],

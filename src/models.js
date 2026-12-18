@@ -1,3 +1,5 @@
+import * as T from 'three'
+import { armorStyle, bracer } from './armor.js'
 import { items } from './game.js'
 import { coffer } from './coffer.js'
 import { bowModel, drawingHand } from './bows.js'
@@ -5,7 +7,7 @@ import { treasures, codices, bowRange } from './loot.js'
 import { specialWeapon, cuirass, charm } from './treasureModels.js'
 import { localModels } from './locals.js'
 import { joint, segment, beast, regalia } from './creatures.js'
-import { glassSaber, sunsteel, ashAxe, flask, trinket } from './relics.js'
+import { facets, glassSaber, sunsteel, ashAxe, flask, trinket } from './relics.js'
 import { Batch } from './art.js'
 import { scenery } from './dungeon.js'
 const iron = 0x788294,
@@ -22,34 +24,60 @@ const eyes = [1.85, 0.65, 0.045],
 function weapon(b, kind) {
   if (kind === 'fist') return
   const hot = [1.18, 0.18, 0.06]
-  b.rod([0, -0.159, 0], [0, 0.125, 0], 0.027, 0.024, leather, 3)
-  for (let i = 0; i < 12; i++)
-    b.rod([0, i * 0.022 - 0.143, 0], [0, i * 0.022 - 0.138, 0], 0.027, 0.028, black)
-  b.ball(0, -0.16, 0, 0.102, 0.091, 0.099, gold, 2)
+  const cold = ['saber', 'rime', 'trident', 'pike', 'rapier'].includes(kind)
+  const heavy = ['axe', 'cleaver', 'maul', 'rime'].includes(kind)
+  const metal = cold ? edge : heavy ? iron : bronze
+  const gem = treasures[kind]?.[6] ?? { saber: 0x6ceeff, rune: 0xffcd46, axe: bronze }[kind] ?? hot
+  const r = heavy ? 0.035 : 0.029
+  // Raised diagonal bindings and a peened cap keep the grip centred on the wrist.
+  b.rod([0, -0.156, 0], [0, 0.126, 0], r, r * 0.91, cold ? 0x283344 : leather, 3, 9)
+  for (let i = 0; i < 9; i++) {
+    const y = -0.122 + 0.026 * i
+    b.rod([-0.001, y, 0], [0.001, y + 0.009, 0], r + 0.002, r + 0.002, i === 4 ? metal : black, 3, 9)
+  }
+  for (const y of [-0.145, 0.092]) b.rod([0, y, 0], [0, y + 0.022, 0], r + 0.01, r + 0.01, metal, 2, 8)
+  if (kind === 'needle') {
+    for (let i = 0; i < 10; i++) {
+      const p = (j) => [0.05 * Math.sin((j * Math.PI) / 5), -0.184 + 0.05 * Math.cos((j * Math.PI) / 5), 0]
+      b.rod(p(i), p(i + 1), 0.014, 0.014, iron)
+    }
+  } else {
+    const width = heavy ? 0.067 : 0.054
+    b.rod([0, -0.142, 0], [0, -0.18, 0], r, width, metal, 2, 8)
+    b.rod([0, -0.18, 0], [0, heavy ? -0.223 : -0.231, 0], width, heavy ? 0.039 : 0.009, black, 2, 8)
+    for (const f of [-1, 1]) {
+      b.box(0, -0.183, 0.049 * f, 0.052, 0.052, 0.017, metal, 2, 0, 0, 0.785)
+      b.ball(0, -0.183, 0.06 * f, 0.038, 0.045, 0.018, gem, 2)
+    }
+  }
   if (treasures[kind]) return specialWeapon(b, kind)
   if (kind === 'axe') return ashAxe(b)
   if (kind === 'saber') return glassSaber(b)
   if (kind === 'rune') return sunsteel(b)
-  for (const s of [-1, 1]) {
-    const layer = (y, w, z, u, v) => [s * w * u, y, z * v]
-    const steps = [
-      [0.108, 0.054, 0.018],
-      [0.18, 0.06, 0.019],
-      [0.217, 0.047, 0.015],
-      [0.585, 0.037, 0.013],
-      [0.736, 0, 0],
+  facets(
+    b,
+    [
+      [0.108, 0, 0.054, 0.018],
+      [0.181, 0, 0.065, 0.021],
+      [0.226, 0, 0.048, 0.017],
+      [0.556, 0, 0.041, 0.014],
+      [0.642, 0, 0.033, 0.013],
+      [0.76, 0, 0, 0],
+    ],
+    [
+      [-1, 0],
+      [-0.79, 0.52, 0xfaffff],
+      [-0.24, 1, 0xb1c3d5],
+      [-0.16, 0.81, 0x47516b],
+      [0.16, 0.81, 0x2c3447],
+      [0.24, 1, 0x576687],
+      [0.79, 0.52, iron],
+      [1, 0, edge],
     ]
-    const colors = s === 1 ? [0x48516b, 0xa5b4cd, 0xfaffff] : [0x697785, 0xe6f2ff, 0xffffff]
-    for (let j = 1; j < steps.length; j++) {
-      const p = (i, u, v) => layer(...steps[i], u, v)
-      for (const [a, h, c, d, col] of [
-        [0, 0.82, 0.22, 1, colors[0]],
-        [0.22, 1, 0.8, 0.46, colors[1]],
-        [0.8, 0.46, 1, 0, colors[2]],
-      ]) {
-        b.quad(p(j - 1, a, h), p(j - 1, c, d), p(j, c, d), p(j, a, h), col)
-      }
-    }
+  )
+  for (const s of [-1, 1]) {
+    b.rod([s * 0.087, 0.118, 0], [s * 0.15, 0.062, 0], 0.025, 0.016, black, 2, 5)
+    b.rod([s * 0.15, 0.062, 0], [s * 0.207, 0.151, 0], 0.02, 0.001, iron, 2, 5)
     b.rod([s * 0.015, 0.129, 0], [s * 0.144, 0.094, 0], 0.036, 0.023, bronze, 2, 5)
     b.rod([s * 0.022, 0.147, 0.013], [s * 0.15, 0.108, 0.014], 0.016, 0.01, gold)
     b.rod([s * 0.141, 0.094, 0], [s * 0.18, 0.133, 0], 0.027, 0.011, gold)
@@ -96,33 +124,48 @@ function meal(b, kind) {
       b.rod([-0.084, 0.145 + i * 0.05, 0.088], [0.075, 0.165 + i * 0.05, 0.113], 0.012, 0.014, 0x582822, 3)
   }
 }
-export function hand(mat, kind) {
+// One glove geometry per outfit, shared by all weapon and consumable poses.
+export function gauntlet(kind = 'tunic') {
   const b = new Batch()
-  const drink = ['heal', 'ether', 'vial'].includes(kind)
-  const eat = ['food', 'meat'].includes(kind)
-  if (!drink && !eat && !bowRange[kind]) weapon(b, kind)
-  b.rod([0.018, -0.06, -0.022], [0.152, -0.31, 0.21], 0.08, 0.137, 0x43251b, 3)
+  const style = armorStyle(kind, leather, bronze)
   b.rod([0.149, -0.294, 0.195], [0.405, -0.76, 0.43], 0.136, 0.167, 0x4d3028, 3)
-  b.rod([0.148, -0.31, 0.207], [0.168, -0.346, 0.23], 0.141, 0.144, bronze)
-  for (let j = 0; j < 5; j++) {
-    const y = -0.071 - j * 0.036,
-      x = 0.034 + j * 0.019,
-      z = 0.008 + j * 0.033,
-      r = 0.087 + j * 0.009
-    b.rod([x, y, z], [x + 0.017, y - 0.033, z + 0.03], r, r + 0.009, j === 0 || j === 4 ? bronze : iron)
-    b.rod([x, y, z], [x + 0.006, y - 0.01, z + 0.01], r + 0.004, r + 0.006, j === 0 ? gold : 0x373336)
+  bracer(b, style, [0.152, -0.31, 0.21], [0.018, -0.06, -0.022])
+  if (kind !== 'tunic') {
+    // The near face of the cuff is just below the knuckles in eye space.
+    const radius = style.heavy ? 0.122 : style.soft ? 0.103 : 0.109
+    const cuff = (t, u, r) => [
+      0.018 + 0.134 * t - 0.5 * r + 0.786 * u,
+      -0.06 - 0.25 * t + 0.45 * r + 0.598 * u,
+      -0.022 + 0.232 * t + 0.74 * r + 0.179 * u,
+    ]
+    for (const s of [-1, 1]) {
+      b.rod(cuff(0.184, 0, radius - 0.009), cuff(0.365, s * 0.054, radius - 0.012), 0.007, 0.009, style.edge)
+      b.ball(...cuff(0.362, s * 0.054, radius - 0.01), 0.023, 0.023, 0.023, style.accent, 2)
+    }
+    b.ball(...cuff(0.323, 0, radius + 0.001), 0.066, 0.061, 0.052, black, 2)
+    b.ball(...cuff(0.323, 0, radius + 0.015), 0.046, 0.043, 0.043, style.accent, 2)
   }
   b.ball(0.032, 0.007, -0.031, 0.159, 0.194, 0.143, leather, 3, 0, 0, -0.24, 1)
   for (let i = 0; i < 4; i++) {
     const y = 0.055 - i * 0.037
     b.rod([0.059, y, 0.011], [-0.011, y - 0.009, 0.044], 0.025, 0.022, 0x44201b, 3)
     b.rod([-0.012, y - 0.009, 0.044], [-0.043, y - 0.004, 0.021], 0.021, 0.018, 0x8c5034, 3)
-    b.ball(0.041, y, 0.04, 0.071, 0.039, 0.036, iron, 2, 0, 0.26, -0.1)
-    b.ball(0.059, y + 0.004, 0.05, 0.014, 0.014, 0.015, gold)
+    b.ball(0.041, y, 0.04, 0.071, 0.039, 0.036, style.base, 2, 0, 0.26, -0.1)
+    b.ball(0.059, y + 0.004, 0.05, 0.014, 0.014, 0.015, style.edge)
   }
   b.rod([0.039, 0.014, 0.041], [-0.027, 0.081, 0.04], 0.036, 0.026, 0x73402c, 3)
   b.ball(0.013, 0.052, 0.065, 0.067, 0.053, 0.03, 0x956045, 3, 0, 0, -0.7)
-  const result = b.mesh(mat)
+  return b.geometry()
+}
+export function hand(mat, kind, glove = gauntlet()) {
+  const drink = ['heal', 'ether', 'vial'].includes(kind)
+  const eat = ['food', 'meat'].includes(kind)
+  const result = new T.Mesh(glove, mat)
+  if (!drink && !eat && !bowRange[kind] && kind !== 'fist') {
+    const b = new Batch()
+    weapon(b, kind)
+    result.add(b.mesh(mat))
+  }
   if (bowRange[kind]) {
     const bow = bowModel(mat, kind),
       draw = drawingHand(mat)
@@ -149,6 +192,71 @@ export function hand(mat, kind) {
   }
   return result
 }
+function traderKit(b, head, staff, hand) {
+  const oxblood = 0x592032,
+    patina = 0x38605b,
+    linen = 0xc9ac7a
+  // A travelling shop. The bedroll and scroll tubes rise above the shoulders.
+  b.box(0, 1.011, -0.394, 0.874, 0.897, 0.444, 0x462524, 3)
+  b.rod([-0.622, 1.477, -0.395], [0.624, 1.477, -0.395], 0.173, 0.171, patina, 4, 10)
+  for (const s of [-1, 1]) {
+    b.rod([s * 0.31, 1.477, -0.395], [s * 0.38, 1.477, -0.395], 0.181, 0.182, leather, 3)
+    b.rod([s * 0.62, 1.477, -0.395], [s * 0.631, 1.477, -0.395], 0.101, 0.097, 0x183836)
+    b.box(s * 0.346, 1.008, -0.624, 0.056, 0.902, 0.056, bronze)
+    b.rod([s * 0.32, 1.266, 0.203], [s * 0.146, 0.136, 0.541], 0.043, 0.033, patina, 4)
+    b.rod([s * 0.301, 1.246, 0.261], [s * 0.12, 0.128, 0.552], 0.014, 0.011, bronze)
+    for (let j = 0; j < 3; j++) {
+      const z = -0.54 + j * 0.139,
+        y = 1.264 + j * 0.16
+      b.rod([s * 0.38, 0.79, z], [s * 0.614, y, z], 0.07, 0.065, linen, 4)
+      b.rod([s * 0.591, y - 0.078, z], [s * 0.601, y - 0.041, z], 0.075, 0.072, oxblood)
+    }
+    // Draped headcloth and embroidered hood seams.
+    head.rod([s * 0.336, 1.685, 0.201], [s * 0.41, 1.097, 0.25], 0.127, 0.041, patina, 4)
+    head.rod([s * 0.346, 1.611, 0.333], [s * 0.41, 1.098, 0.285], 0.02, 0.012, bronze)
+  }
+  for (const y of [0.089, 0.153, 0.795])
+    b.rod([0, y, 0], [0, y + 0.032, 0], 0.564 - y * 0.18, 0.559 - y * 0.18, bronze, 2, 10)
+  for (let i = 0; i < 3; i++) {
+    head.rod(
+      [0, 1.676 + i * 0.073, 0.092],
+      [0, 1.761 + i * 0.073, 0.087],
+      0.461 - i * 0.066,
+      0.422 - i * 0.067,
+      i === 1 ? oxblood : patina,
+      4,
+      10
+    )
+    b.rod(
+      [0, 1.102 + i * 0.056, 0.192],
+      [0, 1.196 + i * 0.056, 0.202],
+      0.333 + i * 0.015,
+      0.296 + i * 0.019,
+      i % 2 ? 0x843a2b : oxblood,
+      4,
+      10
+    )
+    const x = -0.288 + i * 0.082
+    b.rod([x, 0.816, 0.369], [x, 0.536 + i * 0.054, 0.462], 0.013, 0.016, gold)
+    b.box(x, 0.548 + i * 0.054, 0.458, 0.059, 0.082, 0.044, i === 1 ? patina : gold, 2, 0, 0, 0.785)
+  }
+  head.box(0, 1.754, 0.531, 0.156, 0.156, 0.052, gold, 2, 0, 0, 0.785)
+  head.ball(0, 1.755, 0.568, 0.093, 0.138, 0.054, [0.093, 1.26, 0.94], 5)
+  b.box(0.222, 0.752, 0.47, 0.342, 0.131, 0.057, 0x84452e, 3)
+  // Ledger clutched to the offhand.
+  hand.box(0.557, 0.855, 0.344, 0.269, 0.339, 0.108, linen, 4)
+  for (const z of [0.278, 0.41]) hand.box(0.557, 0.855, z, 0.296, 0.361, 0.028, patina, 4)
+  hand.box(0.557, 0.854, 0.437, 0.106, 0.106, 0.026, gold, 2, 0, 0, 0.785)
+  hand.box(0.42, 0.855, 0.339, 0.048, 0.37, 0.169, leather, 3)
+  for (const y of [1.224, 1.499])
+    staff.rod([-0.725, y, 0.596], [-0.725, y + 0.048, 0.596], 0.152, 0.136, bronze, 2, 6)
+  staff.rod([-0.725, 1.543, 0.596], [-0.725, 1.682, 0.596], 0.138, 0.018, patina, 2, 6)
+  for (let j = 0; j < 6; j++) {
+    const x = -0.725 + 0.128 * Math.sin((j * Math.PI) / 3),
+      z = 0.596 + 0.128 * Math.cos((j * Math.PI) / 3)
+    staff.rod([x, 1.251, z], [x, 1.518, z], 0.011, 0.015, bronze)
+  }
+}
 function humanoid(b, kind, mat) {
   const head = new Batch(),
     lids = new Batch()
@@ -159,9 +267,9 @@ function humanoid(b, kind, mat) {
     king = kind === 'king',
     merchant = kind === 'merchant',
     cloth = merchant
-  const skin = guard ? 0x998476 : cloth ? 0x372f4b : 0x86ad49,
-    shade = guard ? 0x695b4d : cloth ? 0x453756 : 0x546827
-  const metal = king ? gold : 0x867779
+  const skin = guard ? 0x998476 : cloth ? 0x372f4b : 0x556336,
+    shade = guard ? 0x695b4d : cloth ? 0x453756 : 0x374222
+  const metal = king ? 0x714033 : guard ? 0x414759 : merchant ? 0x754136 : 0x493337
   for (const s of [-1, 1]) {
     const off = s * 0.12
     const leg = new Batch(),
@@ -199,9 +307,9 @@ function humanoid(b, kind, mat) {
   b.box(0, 0.802, 0.299, 0.163, 0.112, 0.049, gold)
   b.box(0, 0.802, 0.327, 0.092, 0.063, 0.02, black)
   b.rod([0, 0.733, 0], [0, 0.439, 0.026], 0.241, 0.338, 0x7f1820, 4)
-  if (cloth) b.rod([0, 1.158, 0], [0, 0.052, 0], 0.351, 0.542, merchant ? 0x973638 : 0x493457, 4)
-  head.ball(0, 1.475, 0.144, 0.705, 0.634, 0.61, skin, 4, 0, 0, 0, 1)
-  head.ball(0, 1.32, 0.32, 0.529, 0.315, 0.359, skin, 4, 0, 0, 0, 1)
+  if (cloth) b.rod([0, 1.158, 0], [0, 0.052, 0], 0.351, 0.542, 0x5b2431, 4)
+  head.ball(0, 1.475, 0.144, guard || cloth ? 0.705 : 0.628, 0.634, 0.61, skin, 4, 0, 0, 0, 1)
+  head.ball(0, 1.32, 0.32, cloth ? 0.529 : 0.446, 0.315, 0.359, skin, 4, 0, 0, 0, 1)
   head.ball(0, 1.31, 0.484, 0.39, 0.107, 0.068, black)
   for (const s of [-1, 1]) {
     if (!guard && !cloth) {
@@ -210,10 +318,22 @@ function humanoid(b, kind, mat) {
       head.ball(s * 0.389, 1.391, 0.159, 0.061, 0.107, 0.047, gold)
     }
     head.ball(s * 0.144, 1.51, 0.41, 0.233, 0.161, 0.081, 0x22191b, 4, 0, 0, s * 0.29)
-    lids.ball(s * 0.142, 1.5, 0.449, 0.152, 0.073, 0.041, merchant ? glint : eyes, 5, 0, 0, s * 0.3)
+    lids.ball(
+      s * 0.142,
+      1.5,
+      0.449,
+      0.154,
+      merchant ? 0.069 : 0.043,
+      0.041,
+      merchant ? glint : guard && !king ? [0.21, 1.28, 1.52] : [1.65, 0.129, 0.022],
+      5,
+      0,
+      0,
+      s * 0.3
+    )
     lids.ball(s * 0.139, 1.505, 0.47, 0.023, 0.069, 0.009, 0x38151b)
     head.rod([s * 0.035, 1.539, 0.442], [s * 0.299, 1.637, 0.337], 0.061, 0.078, shade, 4, 5)
-    if (!cloth && !guard) head.rod([s * 0.152, 1.258, 0.494], [s * 0.18, 1.417, 0.534], 0.046, 0, fang)
+    if (!cloth && !guard) head.rod([s * 0.152, 1.258, 0.494], [s * 0.225, 1.472, 0.544], 0.049, 0, fang)
     if (!cloth && !guard)
       for (let j = 0; j < 2; j++)
         head.rod(
@@ -227,12 +347,24 @@ function humanoid(b, kind, mat) {
   head.rod([0, 1.579, 0.397], [0, 1.409, 0.546], 0.048, 0.101, skin, 4, 5)
   if (guard || cloth) {
     head.ball(0, 1.68, 0.102, 0.858, 0.577, 0.751, cloth ? 0x704271 : metal, 2)
-    head.rod([0, 1.557, 0.12], [0, 1.635, 0.12], 0.45, 0.456, king ? gold : iron)
+    head.rod([0, 1.557, 0.12], [0, 1.635, 0.12], 0.45, 0.456, king ? bronze : merchant ? 0x365854 : metal)
     if (guard) {
-      head.box(0, 1.304, 0.524, 0.457, 0.27, 0.08, king ? bronze : iron)
+      for (const s of [-1, 1]) {
+        head.rod([0, 1.542, 0.577], [s * 0.392, 1.678, 0.439], 0.035, 0.057, king ? gold : 0x606578, 2, 4)
+        head.rod([s * 0.339, 1.565, 0.302], [s * 0.283, 1.112, 0.457], 0.116, 0.009, metal, 2, 4)
+        head.rod([s * 0.21, 1.398, 0.5], [s * 0.114, 1.061, 0.589], 0.058, 0.002, king ? bronze : 0x4e5363)
+        if (!king) {
+          head.rod([s * 0.343, 1.624, 0.052], [s * 0.559, 1.819, 0.034], 0.097, 0.067, metal)
+          head.rod([s * 0.559, 1.819, 0.034], [s * 0.506, 2.098, -0.123], 0.073, 0.002, 0x80828c)
+        } else {
+          head.rod([s * 0.322, 1.688, 0.106], [s * 0.587, 2.272, -0.103], 0.138, 0.001, 0x4d2227, 2, 5)
+          b.rod([s * 0.109, 1.014, 0.323], [s * 0.223, 0.373, 0.401], 0.067, 0.006, 0x581525, 4)
+        }
+      }
+      head.box(0, 1.304, 0.524, 0.457, 0.27, 0.08, king ? bronze : metal)
       for (let i = -2; i <= 2; i++) head.box(i * 0.079, 1.304, 0.568, 0.04, 0.199, 0.012, black)
       head.box(0, 1.46, 0.548, 0.082, 0.37, 0.073, king ? gold : edge)
-      head.box(0, 1.592, 0.526, 0.65, 0.081, 0.097, king ? gold : iron)
+      head.box(0, 1.592, 0.526, 0.65, 0.081, 0.097, king ? bronze : metal)
     }
     if (king) {
       for (let j = -2; j < 3; j++)
@@ -247,7 +379,7 @@ function humanoid(b, kind, mat) {
       b.ball(0, 0.99, 0.354, 0.136, 0.186, 0.11, eyes)
     }
     if (merchant) {
-      b.rod([0, 1.242, 0.24], [0, 1.412, 0.24], 0.359, 0.316, 0xd9983a, 4)
+      traderKit(b, head, swordArm, forearms[1])
       for (const s of [-1, 1]) {
         const pt = (j) => [
           s * 0.159 + Math.cos((j * Math.PI) / 6) * 0.121,
@@ -257,7 +389,7 @@ function humanoid(b, kind, mat) {
         for (let j = 0; j < 12; j++) head.rod(pt(j), pt(j + 1), 0.013, 0.013, gold, 2, 4)
         head.rod([0, 1.497, 0.497], pt(s < 0 ? 0 : 6), 0.012, 0.012, gold)
       }
-      head.ball(0.186, 1.86, 0.136, 0.484, 0.271, 0.481, 0xb37336)
+      head.ball(0.07, 1.871, 0.063, 0.52, 0.241, 0.509, 0x265052)
       b.rod([-0.31, 1.19, 0.241], [0.199, 0.672, 0.366], 0.047, 0.048, leather, 3)
       b.box(0.224, 0.665, 0.363, 0.319, 0.288, 0.191, leather, 3)
       b.box(0.224, 0.695, 0.466, 0.097, 0.088, 0.065, gold, 2)
@@ -267,7 +399,7 @@ function humanoid(b, kind, mat) {
   if (!cloth) {
     swordArm.rod([-0.595, 0.968, 0.501], [-0.806, 1.917, 0.806], 0.086, 0, edge, 2, 4)
     swordArm.rod([-0.827, 1.069, 0.571], [-0.429, 1.14, 0.563], 0.04, 0.04, gold)
-  } else swordArm.ball(-0.726, 1.371, 0.596, 0.175, 0.21, 0.17, eyes)
+  } else swordArm.ball(-0.726, 1.371, 0.596, 0.212, 0.29, 0.207, [1.78, 0.831, 0.253], 5)
   if (!merchant) regalia(b, head, forearms, kind)
   const body = b.mesh(mat)
   const skull = joint(body, head, 'head', 0, 1.28, 0.126)
@@ -304,7 +436,33 @@ export function model(k, mat, across = false) {
   else if (treasures[k]) charm(b, k)
   else if (['heal', 'ether', 'vial'].includes(k)) flask(b, k)
   else if (['ring', 'amulet', 'pearl'].includes(k)) trinket(b, k)
-  else if (k === 'gold' || k === 'crown') {
+  else if (k === 'crown') {
+    // A hollow circlet shared by the throne room and the raised hand in town.
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6,
+        x = 0.224 * Math.sin(a),
+        z = 0.224 * Math.cos(a)
+      const tip = [x * 1.19, i % 2 ? 0.227 : 0.341, z * 1.19]
+      b.box(x, 0.068, z, 0.134, 0.112, 0.043, bronze, 2, 0, a)
+      for (const y of [0.014, 0.123]) b.box(x, y, z, 0.142, 0.027, 0.06, gold, 2, 0, a)
+      b.rod([x, 0.124, z], tip, 0.073, 0.003, gold, 2, 4)
+      b.box(x * 1.116, 0.071, z * 1.116, 0.076, 0.076, 0.021, black, 2, 0, a, 0.785)
+      b.box(
+        x * 1.16,
+        0.071,
+        z * 1.16,
+        0.052,
+        0.052,
+        0.023,
+        i % 2 ? 0x8c1f21 : [1.32, 0.064, 0.022],
+        5,
+        0,
+        a,
+        0.785
+      )
+      if (!(i % 2)) b.ball(...tip, 0.03, 0.049, 0.03, [1.48, 0.924, 0.381], 5)
+    }
+  } else if (k === 'gold') {
     for (let i = 0; i < 5; i++)
       b.rod(
         [Math.sin(i) * 0.186, 0.009, Math.cos(i) * 0.168],
@@ -313,15 +471,6 @@ export function model(k, mat, across = false) {
         0.137,
         [1.23, 0.76, 0.18]
       )
-    if (k === 'crown')
-      for (let i = 0; i < 8; i++)
-        b.rod(
-          [Math.cos(i * 0.785) * 0.23, 0.1, Math.sin(i * 0.785) * 0.23],
-          [Math.cos(i * 0.785) * 0.29, 0.55, Math.sin(i * 0.785) * 0.29],
-          0.12,
-          0,
-          gold
-        )
   } else if (['map', 'ward', 'wand'].includes(k)) {
     b.rod([-0.369, 0.126, 0], [0.369, 0.126, 0], 0.097, 0.097, k === 'wand' ? bronze : fang)
     b.rod([-0.05, 0.126, 0], [0.05, 0.126, 0], 0.106, 0.106, 0x8e1e22)

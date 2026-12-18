@@ -43,7 +43,7 @@ function rush(game, king, aim) {
 }
 
 // All timing lives on the monster so saving during a windup preserves the counter.
-export function kingTurn(game, king) {
+export function kingTurn(game, king, range) {
   const { s, events } = game
   if (!king.awake) {
     king.awake = true
@@ -52,7 +52,8 @@ export function kingTurn(game, king) {
   if (!king.enraged && king.hp * 2 <= king.max) {
     king.enraged = true
     king.ready = s.turn
-    king.nextRite = 'bind'
+    // Do not trade a pending gap closer for a free Soul tithe interrupt.
+    if (range <= 1 || king.nextRite !== 'charge') king.nextRite = 'bind'
     game.event('enrage', { m: king })
     game.say('The crown cracks · The King quickens')
   }
@@ -77,6 +78,13 @@ export function kingTurn(game, king) {
     king.stunned = escaped && (aim.rite === 'charge' || aim.rite === 'bind')
     king.recovery = king.stunned || aim.rite === 'fall' ? 2 : aim.rite === 'tide' ? 1 : 0
     king.ready = s.turn + king.recovery + (king.enraged ? 2 : 3)
+    // Ranged attackers earn the full opening by moving out of Cinderfall.
+    // Otherwise wind up the charge next turn, still showing the whole lane.
+    if (aim.rite === 'fall' && range > 1) {
+      if (!escaped) king.recovery = 0
+      king.nextRite = 'charge'
+      king.ready = s.turn + king.recovery + 1
+    }
     game.event('attack', { m: king, aim, escaped })
     if (king.stunned)
       game.say((aim.rite === 'charge' ? 'Wall impact' : 'Soul tithe averted') + ' · King stunned for 2 turns')

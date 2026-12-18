@@ -1,3 +1,4 @@
+import { facets } from './relics.js'
 import { treasures } from './loot.js'
 const gold = 0xffc05b,
   brass = 0xbd753a,
@@ -13,21 +14,19 @@ function loop(b, x, y, z, rx, ry, width, c, n = 12) {
 }
 // A raised spine and bevels follow the profile through each change of direction.
 function edge(b, path, metal, shine) {
-  for (const s of sides)
-    for (const f of sides) {
-      for (let i = 1; i < path.length; i++) {
-        const p = (j, t) => {
-          const [x, y, w] = path[j],
-            d = Math.min(0.021, w * 0.58)
-          return [x + s * w * t, y, f * d * (1 - t * t)]
-        }
-        for (const [a, h, c] of [
-          [0, 0.66, s === f ? metal : ink],
-          [0.66, 1, shine],
-        ])
-          b.quad(p(i - 1, a), p(i - 1, h), p(i, h), p(i, a), c)
-      }
-    }
+  facets(
+    b,
+    path.map(([x, y, w]) => [y, x, w, Math.min(0.023, w * 0.65)]),
+    [
+      [-1, 0],
+      [-0.75, 0.42, shine],
+      [-0.23, 0.94, metal],
+      [0, 1, steel],
+      [0.16, 0.92, metal],
+      [0.77, 0.44, ink],
+      [1, 0, shine],
+    ]
+  )
 }
 export function specialWeapon(b, k) {
   const gem = glow(b, k),
@@ -35,16 +34,40 @@ export function specialWeapon(b, k) {
     pale = frost || k === 'trident' || k === 'rapier'
   const trim = pale ? steel : gold
   const shaft = (top) => {
-    b.rod([0, 0.09, 0], [0, top, 0], 0.031, 0.023, ink, 3)
+    b.rod([0, 0.09, 0], [0, top, 0], 0.034, 0.028, frost ? 0x28517d : 0x573737, 3, 8)
+    for (const y of [0.163, top - 0.104]) {
+      b.rod([0, y, 0], [0, y + 0.039, 0], 0.045, 0.036, ink, 2, 8)
+      b.rod([0, y, 0], [0, y + 0.009, 0], 0.047, 0.047, trim, 2, 8)
+    }
     for (const y of [0.11, 0.15, top - 0.06, top - 0.03])
       b.rod([0, y, 0], [0, y + 0.012, 0], 0.035, 0.035, trim)
-    for (const s of sides) b.rod([s * 0.016, 0.165, 0.022], [s * 0.012, top - 0.055, 0.02], 0.004, 0.004, gem)
+    for (const s of sides) b.rod([0, 0.182, s * 0.032], [0, top - 0.067, s * 0.029], 0.006, 0.004, gem)
   }
   if (k === 'pike') {
     shaft(0.55)
     for (const s of sides) {
       b.rod([0, 0.48, 0], [s * 0.089, 0.61, 0], 0.021, 0, gold)
-      b.rod([0, 0.46, 0], [s * 0.072, 0.39, 0], 0.016, 0.01, 0x158778)
+      for (let j = 0; j < 3; j++) {
+        const x = s * (0.073 + 0.026 * j)
+        b.rod(
+          [0, 0.452 + 0.03 * j, 0],
+          [x, 0.391 + 0.04 * j, 0],
+          0.026,
+          0.014,
+          j === 1 ? trim : 0x158778,
+          2,
+          5
+        )
+        b.rod(
+          [x, 0.391 + 0.04 * j, 0],
+          [x * 1.23, 0.316 + 0.058 * j, 0],
+          0.016,
+          0.001,
+          j === 1 ? steel : gem,
+          2,
+          5
+        )
+      }
     }
     edge(
       b,
@@ -69,8 +92,13 @@ export function specialWeapon(b, k) {
       const p = (r) => [Math.sin((i * Math.PI) / 6) * r, 0.559 + Math.cos((i * Math.PI) / 6) * r, 0]
       b.rod(p(0.132), p(i % 2 ? 0.19 : 0.223), 0.029, 0, brass)
       if (i % 3 === 0) b.rod(p(0.13), p(0.055), 0.018, 0.008, silver)
+      b.ball(...p(0.146), 0.038, 0.038, 0.065, i % 2 ? ink : gem, 2)
     }
-    b.ball(0, 0.559, 0, 0.124, 0.153, 0.124, gem, 2)
+    b.ball(0, 0.559, 0, 0.154, 0.154, 0.124, ink, 2)
+    for (const f of sides) {
+      b.ball(0, 0.559, f * 0.044, 0.121, 0.079, 0.065, gem, 2)
+      b.ball(0, 0.559, f * 0.073, 0.03, 0.074, 0.021, ink, 2)
+    }
     return
   }
   if (k === 'khopesh') {
@@ -89,6 +117,10 @@ export function specialWeapon(b, k) {
     )
     for (const s of sides) {
       b.rod([0, 0.107, 0], [s * 0.14, 0.178, 0], 0.033, 0.008, gold)
+      b.rod([s * 0.131, 0.173, 0], [s * 0.139, 0.245, 0], 0.018, 0.001, steel)
+      b.rod([s * 0.119, 0.165, 0], [s * 0.071, 0.206, 0], 0.016, 0.001, brass)
+      b.rod([0, 0.154, s * 0.022], [0, 0.318, s * 0.02], 0.01, 0.004, gold)
+      loop(b, -0.13, 0.537, s * 0.025, 0.046, 0.048, 0.006, brass, 8)
       for (let i = 0; i < 5; i++)
         b.box(
           -0.13 + 0.011 * (i - 2) ** 2,
@@ -120,6 +152,11 @@ export function specialWeapon(b, k) {
         b.box(s * x, 0.51, 0, w, h, h * 0.94, c, 2)
       for (const y of [0.45, 0.57]) b.ball(s * 0.097, y, 0.085, 0.021, 0.021, 0.023, gold)
       b.rod([s * 0.136, 0.427, 0], [0, 0.339, 0], 0.022, 0.013, brass)
+      for (const y of [0.456, 0.51, 0.564])
+        for (const z of [-0.051, 0, 0.051])
+          b.rod([s * 0.209, y, z], [s * 0.239, y, z], 0.035, 0.018, steel, 2, 4)
+      b.box(0.098 * s, 0.594, 0, 0.051, 0.06, 0.137, ink, 2)
+      b.box(0.098 * s, 0.623, 0, 0.027, 0.012, 0.093, gem, 2)
     }
     b.box(0, 0.51, 0, 0.145, 0.145, 0.17, brass, 2, 0, 0, 0.785)
     b.box(0, 0.51, 0, 0.104, 0.104, 0.181, ink, 2, 0, 0, 0.785)
@@ -130,13 +167,17 @@ export function specialWeapon(b, k) {
   if (frost) {
     shaft(0.52)
     b.ball(0, 0.51, 0, 0.23, 0.23, 0.23, 0x4175b9, 2, 0, 0, 0, 1)
-    for (let j = 0; j < 9; j++) {
-      const a = (j * 2 * Math.PI) / 9
-      const point = (r) => [r * Math.sin(a), 0.51 + r * Math.cos(a), 0]
+    for (let j = 0; j < 12; j++) {
+      const a = (j * 2 * Math.PI) / 12
+      const point = (r) => [r * Math.sin(a), 0.51 + r * Math.cos(a), (j % 2 ? 0.34 : -0.34) * r]
       b.rod(point(0.084), point(0.113), 0.044, 0.038, trim)
-      b.rod(point(0.112), point(j % 2 ? 0.176 : 0.21), 0.041, 0, gem, 2, 5)
+      b.rod(point(0.112), point(j % 2 ? 0.159 : 0.226), 0.041, 0, j % 2 ? gem : 0x76bdef, 2, 5)
+      b.rod(point(0.109), [...point(0.185).slice(0, 2), j % 2 ? -0.103 : 0.103], 0.024, 0.001, silver, 2, 4)
     }
-    for (const s of sides) b.rod([0, 0.51, 0.066 * s], [0, 0.51, 0.189 * s], 0.079, 0, gem, 2, 5)
+    for (const s of sides) {
+      b.rod([0, 0.51, 0.066 * s], [0, 0.51, 0.189 * s], 0.079, 0, gem, 2, 5)
+      b.box(0, 0.51, 0.122 * s, 0.089, 0.089, 0.034, ink, 2, 0, 0, 0.785)
+    }
     loop(b, 0, 0.51, 0.081, 0.087, 0.087, 0.011, silver, 8)
     return
   }
@@ -156,6 +197,17 @@ export function specialWeapon(b, k) {
         gem
       )
       b.rod([s * 0.121, 0.553, 0], [s * 0.069, 0.506, 0], 0.02, 0, trim)
+      b.rod([s * 0.117, 0.457, 0], [s * 0.186, 0.516, 0], 0.023, 0.001, gem, 2, 4)
+      for (let j = 0; j < 3; j++)
+        b.rod(
+          [s * 0.027, 0.379, 0.026],
+          [s * (0.06 + 0.031 * j), 0.331 - 0.035 * j, 0],
+          0.025,
+          0.001,
+          j % 2 ? 0x237b92 : steel,
+          2,
+          5
+        )
     }
     edge(
       b,
@@ -171,21 +223,39 @@ export function specialWeapon(b, k) {
     b.rod([0, 0.42, 0.015], [0, 0.685, 0.012], 0.007, 0, gem)
   } else if (k === 'reaper') {
     shaft(0.53)
-    edge(
-      b,
-      [
-        [0.062, 0.483, 0.052],
-        [-0.042, 0.552, 0.081],
-        [-0.166, 0.56, 0.066],
-        [-0.263, 0.52, 0.04],
-        [-0.35, 0.404, 0],
-      ],
-      0x9962be,
-      gem
-    )
+    // Sweep the sickle across the haft. Its cutting edge follows the inside arc.
+    const crescent = [
+      [0.062, 0.502, 0.039],
+      [-0.058, 0.562, 0.079],
+      [-0.169, 0.584, 0.072],
+      [-0.267, 0.552, 0.055],
+      [-0.342, 0.473, 0.039],
+      [-0.381, 0.332, 0],
+    ]
+    for (const f of sides) {
+      for (let i = 1; i < crescent.length; i++) {
+        const point = (j, t) => {
+          const [x, y, r] = crescent[j]
+          return [x + r * t * j * 0.21, y - r * t * (1 - j * 0.13), f * Math.min(r, 0.026) * (1 - t * t)]
+        }
+        for (const [a, c, col] of [
+          [-1, -0.71, steel],
+          [-0.71, 0, 0x482d60],
+          [0, 0.68, 0x9361b5],
+          [0.68, 1, gem],
+        ]) {
+          const face = [point(i - 1, a), point(i, a), point(i, c), point(i - 1, c)]
+          b.quad(...(f === 1 ? face : face.reverse()), col)
+        }
+      }
+    }
     for (const s of sides) b.rod([0, 0.51, 0], [s * 0.093, 0.682, 0], 0.044, 0, ivory)
     b.ball(0, 0.51, 0.04, 0.133, 0.154, 0.1, ivory)
-    for (const s of sides) b.ball(s * 0.027, 0.517, 0.084, 0.04, 0.036, 0.021, gem)
+    for (const s of sides) {
+      b.ball(s * 0.028, 0.517, 0.082, 0.062, 0.057, 0.028, ink)
+      b.ball(s * 0.028, 0.514, 0.096, 0.026, 0.024, 0.014, gem)
+      b.rod([s * 0.053, 0.544, 0.089], [0, 0.526, 0.097], 0.016, 0.01, ivory)
+    }
     for (let i = -1; i <= 1; i++) b.box(i * 0.021, 0.45, 0.073, 0.013, 0.052, 0.014, ivory)
     return
   } else {
@@ -195,7 +265,12 @@ export function specialWeapon(b, k) {
         path.push([0.033 * Math.sin(i * 1.36), 0.186 + i * 0.05, 0.062 - i * 0.0044])
       path.push([0, 0.682, 0])
       edge(b, path, 0x51844f, gem)
-      for (const s of sides) b.rod([s * 0.073, 0.136, 0], [s * 0.106, 0.26, 0], 0.024, 0, ivory)
+      for (const s of sides) {
+        b.rod([s * 0.014, 0.158, 0], [s * 0.121, 0.225, 0], 0.063, 0.034, 0x376139, 2, 5)
+        b.rod([s * 0.118, 0.222, 0], [s * 0.093, 0.298, 0], 0.022, 0, ivory)
+        b.ball(s * 0.069, 0.196, 0.045, 0.046, 0.029, 0.027, gem, 2, 0, 0, 0.42 * s)
+        b.rod([s * 0.11, 0.125, 0], [s * 0.089, 0.047, 0], 0.019, 0.001, ivory)
+      }
     }
     if (k === 'needle') {
       edge(
@@ -211,7 +286,12 @@ export function specialWeapon(b, k) {
       )
       for (let i = 0; i < 4; i++)
         b.rod([0.014, 0.219 + i * 0.033, 0.019], [-0.017, 0.239 + i * 0.033, 0.018], 0.006, 0.003, brass)
-      for (const s of sides) b.rod([s * 0.096, 0.123, 0], [s * 0.16, 0.182, 0], 0.019, 0, gold)
+      for (const s of sides) {
+        b.rod([s * 0.08, 0.129, 0], [s * 0.131, 0.201, 0], 0.031, 0.014, ink, 2, 5)
+        b.rod([s * 0.13, 0.2, 0], [s * 0.103, 0.245, 0], 0.016, 0.001, steel)
+        b.rod([s * 0.075, 0.132, 0], [s * 0.099, 0.084, 0], 0.016, 0.001, brass)
+      }
+      b.rod([0, 0.197, 0.025], [-0.019, 0.419, 0.022], 0.009, 0.002, ink)
     }
     if (k === 'rapier') {
       edge(
@@ -226,7 +306,18 @@ export function specialWeapon(b, k) {
       )
       b.rod([0, 0.14, 0], [0, 0.182, 0], 0.122, 0.03, gold, 2, 10)
       loop(b, 0.078, 0, 0, 0.087, 0.14, 0.013, gold)
+      for (let i = 0; i < 10; i++) {
+        const a = (i * Math.PI) / 5
+        b.rod(
+          [0.117 * Math.cos(a), 0.136, 0.117 * Math.sin(a)],
+          [0.038 * Math.cos(a + 0.8), 0.206, 0.038 * Math.sin(a + 0.8)],
+          0.012,
+          0.005,
+          i % 2 ? ink : steel
+        )
+      }
       for (const s of sides) {
+        loop(b, s * 0.047, 0.098, s * 0.075, 0.078, 0.083, 0.009, brass, 10)
         loop(b, s * 0.07, 0.128, 0.04, 0.064, 0.048, 0.009, steel, 8)
         b.ball(s * 0.119, 0.147, 0.025, 0.032, 0.042, 0.04, gem)
       }
@@ -248,7 +339,14 @@ export function specialWeapon(b, k) {
       for (let i = 0; i < 5; i++) {
         const y = 0.265 + i * 0.066
         b.rod([0.058, y, 0], [0.109, y + 0.084, 0], 0.03, 0, ink, 2, 4)
-        b.rod([0.052, y, 0.017], [-0.031, y + 0.036, 0.024], 0.009, 0.002, gem)
+        for (const f of sides) {
+          b.rod([0.052, y, 0.017 * f], [-0.031, y + 0.036, 0.024 * f], 0.009, 0.002, gem)
+          b.rod([0.017, y + 0.015, 0.022 * f], [-0.016, y - 0.021, 0.025 * f], 0.007, 0.001, brass)
+        }
+      }
+      for (const s of sides) {
+        b.rod([s * 0.09, 0.134, 0], [s * 0.164, 0.208, 0], 0.039, 0.001, ink, 2, 4)
+        b.rod([s * 0.077, 0.141, 0.031], [s * 0.15, 0.192, 0.011], 0.012, 0.001, gem)
       }
     }
     for (const s of sides) b.rod([0, 0.139, 0], [s * 0.135, 0.115, 0], 0.033, 0.014, trim)
@@ -258,7 +356,7 @@ export function specialWeapon(b, k) {
   b.ball(0, y, 0.042, 0.067, 0.081, 0.053, gem, 2)
 }
 
-const fabrics = {
+export const fabrics = {
   scout: [0x60804b, 0x915434],
   salt: [0xe6d3ab, 0x618c9f],
   boiler: [0x42393e, brass],
@@ -271,7 +369,7 @@ const fabrics = {
   plate: [0x737592, gold],
   hide: [0x713d28, 0xac7343],
 }
-export function cuirass(b, k) {
+export function cuirass(b, k, worn = false) {
   const [cloth, trim] = fabrics[k],
     jewel = treasures[k] ? glow(b, k) : gold
   const cloak = ['veil', 'ermine', 'salt'].includes(k)
@@ -282,13 +380,13 @@ export function cuirass(b, k) {
   b.rod([0, 0.087, 0], [0, 0.16, 0], 0.263, 0.276, ink)
   b.box(0, 0.122, 0.266, 0.137, 0.08, 0.025, gold, 2)
   b.box(0, 0.122, 0.282, 0.089, 0.044, 0.012, ink)
-  if (cloak) {
+  if (cloak && !worn) {
     b.rod([0, 0.026, -0.162], [0, 0.565, -0.101], 0.384, 0.284, cloth, 4, 9)
     for (let i = -3; i <= 3; i++)
       b.rod([i * 0.123, 0.042, -0.106], [i * 0.096, 0.545, -0.145], 0.074, 0.039, trim, 4)
   }
   // The rear clasp sits over the cloak folds or directly on the backplate.
-  const rear = cloak ? -0.486 : -0.307
+  const rear = cloak && !worn ? -0.486 : -0.307
   b.box(0, 0.36, rear, 0.147, 0.147, 0.043, ink, 2, 0, 0, Math.PI / 4)
   b.box(0, 0.36, rear - 0.023, 0.109, 0.109, 0.022, trim, 2, 0, 0, Math.PI / 4)
   b.ball(0, 0.36, rear - 0.044, 0.068, 0.098, 0.04, jewel)
@@ -297,20 +395,22 @@ export function cuirass(b, k) {
     b.rod(clasp, [s * 0.183, 0.487, rear + 0.038], 0.026, 0.034, trim, tex)
     b.rod([s * 0.183, 0.487, rear + 0.038], [s * 0.316, 0.564, -0.155], 0.034, 0.035, trim, tex)
     b.rod([0, 0.16, rear + 0.033], [s * 0.117, 0.25, rear + 0.026], 0.014, 0.008, trim, tex)
-    for (let i = 0; i < 3; i++)
-      b.ball(
-        s * (0.32 + 0.018 * i),
-        0.552 - i * 0.058,
-        0,
-        0.319 - i * 0.026,
-        0.211,
-        0.423,
-        i === 1 ? trim : cloth,
-        tex,
-        0,
-        0,
-        -s * 0.3
-      )
+    // The worn pauldrons pivot with the upper arms.
+    if (!worn)
+      for (let i = 0; i < 3; i++)
+        b.ball(
+          s * (0.32 + 0.018 * i),
+          0.552 - i * 0.058,
+          0,
+          0.319 - i * 0.026,
+          0.211,
+          0.423,
+          i === 1 ? trim : cloth,
+          tex,
+          0,
+          0,
+          -s * 0.3
+        )
     b.rod([0, 0.326, 0.327], [s * 0.276, 0.562, 0.159], 0.021, 0.041, trim)
     if (k === 'scout' || k === 'hide') {
       b.box(s * 0.216, 0.13, 0.19, 0.169, 0.186, 0.124, trim, 3, 0, s * 0.5)
@@ -318,12 +418,14 @@ export function cuirass(b, k) {
       b.ball(s * 0.264, 0.157, 0.265, 0.041, 0.041, 0.03, gold)
     }
     if (k === 'boiler') {
-      b.rod([s * 0.349, 0.57, 0], [s * 0.349, 0.797, 0], 0.082, 0.06, brass)
-      b.rod([s * 0.349, 0.759, 0], [s * 0.349, 0.812, 0], 0.081, 0.081, ink)
+      if (!worn) {
+        b.rod([s * 0.349, 0.57, 0], [s * 0.349, 0.797, 0], 0.082, 0.06, brass)
+        b.rod([s * 0.349, 0.759, 0], [s * 0.349, 0.812, 0], 0.081, 0.081, ink)
+      }
       for (let i = 0; i < 3; i++)
         b.box(s * (0.109 + i * 0.037), 0.249, 0.271 - i * 0.023, 0.019, 0.109, 0.027, jewel)
     }
-    if (k === 'basalt' || k === 'eclipse')
+    if (!worn && (k === 'basalt' || k === 'eclipse'))
       for (let i = 0; i < 3; i++) {
         const p = s * (0.264 + i * 0.066)
         b.rod(

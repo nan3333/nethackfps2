@@ -1,6 +1,6 @@
 {
   "name": "nethackfps2",
-  "version": "1.2.0",
+  "version": "1.5.1",
   "description": "An original turn-based first-person dungeon crawler in Three.js",
   "scripts": {
     "test": "node --test tests/*.test.js",

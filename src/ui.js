@@ -84,18 +84,20 @@ export function teachDodge(game, events) {
   }
   if (s.dodgeTipShown || !events.some((e) => e.type === 'step')) return
   s.dodgeTipShown = true
-  const tip = touchInput.matches ? 'Tap ⇠, ⇣ or ⇢ to dodge' : 'Hold W, A, S or D and tap Space to dodge'
+  const tip = touchInput.matches ? 'Tap ⇠, ⇡, ⇣ or ⇢ to dodge' : 'Hold W, A, S or D and tap Space to dodge'
   notify(tip).classList.add('dodge-tip')
 }
 function attackWarning(game, threat, rite) {
   if (!threat) return ''
   if (rite === rites.tide && touchInput.matches) return rite.name + ' · Tap Jump'
   const attack = rite ? rite.name : volleys[threat.kind][0] + ' incoming'
+  if (!rite && !game.dodgeWait)
+    return attack + (touchInput.matches ? ' · Roll through with ⇡' : ' · Roll through with W + Space')
   const counter = rite ? rite.counter : 'Move to dodge'
-  const canEvade = !rite || rite === rites.fall || rite === rites.charge
+  const canEvade = rite === rites.fall || rite === rites.charge
   if (canEvade && !game.s.dodgeReady) {
-    if (touchInput.matches) return attack + ' · Dodge ⇠ ⇣ ⇢'
-    const move = rite === rites.charge ? 'Dodge off the line' : rite ? 'Dodge off your tile' : counter
+    if (touchInput.matches) return attack + ' · Dodge ⇠ ⇡ ⇣ ⇢'
+    const move = rite === rites.charge ? 'Dodge off the line' : 'Dodge off your tile'
     return attack + ' · ' + move + ' · WASD + Space'
   }
   return attack + ' · ' + counter
@@ -161,6 +163,24 @@ export function updateBelt(game, hotkeys) {
   })
 }
 const classIcon = { Warden: 'helm', Hexblade: 'cowl', Reaver: 'horns', Ranger: 'hood' }
+const effectNames = { aegis: 'Aegis', ward: 'Ward', haste: 'Haste', guard: 'Guard', poison: 'Venom' }
+function effectMeters(game) {
+  const { effects, barrier } = game.s
+  return Object.entries(effectNames)
+    .map(([kind, name]) => {
+      const turns = effects[kind]
+      if (!turns || (kind === 'poison' && game.wearing('salt'))) return ''
+      const shield = kind === 'aegis'
+      const label =
+        (shield ? 'Glass aegis · ' + barrier + ' damage left to absorb' : name) +
+        ' · ' +
+        turns +
+        (turns === 1 ? ' turn' : ' turns') +
+        ' remaining'
+      return `<span class="effect-meter ${kind}" role="img" aria-label="${label}" title="${label}">${img(kind)}<span>${name}</span>${shield ? '<b>' + barrier + '</b>' : ''}<small>${turns}t</small></span>`
+    })
+    .join('')
+}
 export function hud(game, hotkeys) {
   const s = game.s
   const theme = themes[game.biome - 1]
@@ -175,14 +195,11 @@ export function hud(game, hotkeys) {
   shade.classList.toggle('poisoned', !!poison)
   const conditions = [
     s.bossPractice ? 'Boss practice' : '',
+    boss && !boss.stunned && boss.guardTurn === s.turn ? items[boss.guardedSpell][0] + ' · ½ damage' : '',
     low ? '<strong class="injury">Low health</strong>' : '',
     s.hunger === 0 ? 'Starving' : s.hunger <= 40 ? 'Hungry' : '',
     game.load > game.capacity ? 'Burdened' : '',
-    ...Object.entries(s.effects).map(([effect, turns]) =>
-      effect === 'poison'
-        ? '<strong class="toxin">' + (poison ? 'Poisoned' : 'Poison blocked') + ' · ' + turns + '</strong>'
-        : effect + ' ' + turns
-    ),
+    s.effects.poison ? '<strong class="toxin">' + (poison ? 'Poisoned' : 'Poison blocked') + '</strong>' : '',
   ]
   $('#readouts').innerHTML = `
  <div class="zone">
@@ -205,8 +222,10 @@ export function hud(game, hotkeys) {
  <button id="mini" class="frame" data-do="map" aria-label="Map"><canvas id="radar" width="196" height="196"></canvas></button>
  <div class="vitals"><button class="portrait frame" data-do="character" data-role="${s.role}" aria-label="Character" title="${s.role} · Level ${s.level}">${img(classIcon[s.role])}<strong>${s.level}</strong></button>
  <div class="bars">${meter(s.hp, s.max, 'heart')}${meter(s.mp, s.mana, 'gem')}${meter(s.hunger, 350, 'food')}
- <div class="xp"><div style="width:${(s.xp / (s.level * 16)) * 100}%"></div></div>
- <div class="dodge-meter" aria-label="Dodge ${game.dodgeWait ? 'in ' + game.dodgeWait + ' turns' : 'ready'}">${Array.from({ length: dodgeCooldown }, (_, i) => '<i class="' + (i < dodgeCooldown - game.dodgeWait ? 'lit' : '') + '"></i>').join('')}${game.dodgeWait ? '<small>Dodge · ' + game.dodgeWait + '</small>' : ''}</div></div>
+ <div class="xp"><div style="width:${(s.xp / (s.level * 16)) * 100}%"></div></div></div>
+ <div class="combat-status">
+ <div class="dodge-meter" aria-label="Dodge ${game.dodgeWait ? 'in ' + game.dodgeWait + ' turns' : 'ready'}">${Array.from({ length: dodgeCooldown }, (_, i) => '<i class="' + (i < dodgeCooldown - game.dodgeWait ? 'lit' : '') + '"></i>').join('')}${game.dodgeWait ? '<small><span>Dodge · </span>' + game.dodgeWait + '</small>' : ''}</div>
+ ${effectMeters(game)}</div>
  <div class="conditions">${conditions.filter(Boolean).join(' · ')}</div></div>
  <div id="reticle"><i></i></div><div id="prompt"></div><div id="target"></div>
  <div id="warning"></div>
@@ -218,6 +237,7 @@ export function hud(game, hotkeys) {
    ['back', '↓'],
    ['swing', game.weaponRange > 2 ? '➶' : '⚔'],
    ['dodge-left', '⇠'],
+   ['dodge-forward', '⇡'],
    boss?.aim?.rite === 'tide' ? ['jump', 'Jump'] : ['dodge-back', '⇣'],
    ['dodge-right', '⇢'],
  ]
@@ -272,6 +292,21 @@ function map(canvas, g, yaw, full = false) {
       const size = o.hp || col ? 8 : 5
       c.fillRect(x(o.x) - size / 2, z(o.z) - size / 2, size, size)
     }
+  }
+  if (!full) {
+    // Sample the arrow on the minimap grid so turning never blurs its edges.
+    const cos = Math.cos(yaw),
+      sin = Math.sin(yaw)
+    for (let j = -5; j <= 5; j++)
+      for (let i = -5; i <= 5; i++) {
+        const across = Math.abs(i * cos + j * sin)
+        const along = j * cos - i * sin
+        const edge = Math.max(across - (along + 4) * 0.45, along - 1.45 - across * 0.55, along - 3)
+        if (edge > 0.9) continue
+        c.fillStyle = edge > 0 ? '#21160f' : across < 0.7 ? '#fff1bc' : '#ffcf65'
+        c.fillRect(x(s.x) + i * 3 - 1, z(s.z) + j * 3 - 1, 3, 3)
+      }
+    return
   }
   c.save()
   c.translate(x(s.x), z(s.z))
@@ -387,7 +422,7 @@ function releaseNotes() {
   })
   return `<h2>${ink('Changelog', 2)}</h2>${releases.join('')}${button('close', 'Back', 'primary')}`
 }
-function titleMenu(s, resume) {
+function titleMenu(s, resume, backdrop) {
   const choice = (action, icon, text) =>
     button(
       action,
@@ -414,6 +449,7 @@ function titleMenu(s, resume) {
       ${choice('scores', 'trophy', 'High scores')}
       ${choice('changelog', 'book', 'Changelog')}
     </div>
+    <button class="encounter" data-do="taunt" aria-label="${backdrop.label}"></button>
     <small class="game-version">v${version}</small>
   </div>`
 }
@@ -641,12 +677,20 @@ function previewOffers(game) {
     rows.addEventListener(event, update)
 }
 
-export function show(game, type, yaw, index = 0, muted = false, controls, { onTitle, canResume, scores }) {
+export function show(
+  game,
+  type,
+  yaw,
+  index = 0,
+  muted = false,
+  controls,
+  { onTitle, canResume, scores, backdrop }
+) {
   const s = game.s
   let body = ''
   const labels = controls.hotkeys.toUpperCase()
   const viewButton = button('view', controls.thirdPerson ? 'Third person' : 'First person', 'view-toggle')
-  if (type === 'welcome') body = titleMenu(s, canResume)
+  if (type === 'welcome') body = titleMenu(s, canResume, backdrop)
   else if (type === 'changelog') body = releaseNotes()
   else if (type === 'scores') {
     body =
@@ -829,7 +873,7 @@ export function show(game, type, yaw, index = 0, muted = false, controls, { onTi
       ['Open this guide', 'H ?'],
     ])}
     </div>
-    <p class="tip"><strong>Dodge</strong> ${touch ? 'Tap ⇠, ⇣ or ⇢ to dodge left, back or right.' : 'Hold a movement key and tap Space.'} Move up to two tiles, or three as a Ranger. The four pips below your health refill in four turns. Dodge sideways out of Royal Charge. A jump in place counters Ash tide.</p>
+    <p class="tip"><strong>Dodge</strong> ${touch ? 'Tap ⇠, ⇡, ⇣ or ⇢ to dodge.' : 'Hold a movement key and tap Space.'} Roll forward under incoming shots and through enemies if you can land beyond them. Move up to two tiles, or three as a Ranger. The four pips below your health refill in four turns. Dodge sideways out of Royal Charge. A jump in place counters Ash tide.</p>
     <div class="hotkey-heading"><h3>${ink('Hotbar keys')}</h3>${button('reset-keys', 'Reset keys', 'view-toggle')}</div>
     <div class="hotkeys">${hotkeys}</div>
     <p>Reserved keys are omitted. Choosing a key already in use swaps the two hotkeys.</p>

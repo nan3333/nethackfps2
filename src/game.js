@@ -707,9 +707,9 @@ export class Game {
       this.event('level')
     }
   }
-  strike(m) {
+  strike(m, yaw = this.s.yaw) {
     const { s, weapon: k } = this
-    if (!bowRange[k]) return this.melee(m)
+    if (!bowRange[k]) return this.melee(m, yaw)
     const range = m ? distance(s, m) : bowRange[k]
     const skill = s.practice[k] || 0
     const burning = k === 'emberbow' && !!m && (skill + 1) % 3 === 0
@@ -723,10 +723,22 @@ export class Game {
       2 + this.roll(this.stat('hand')) + Math.floor(s.level / 2) + Math.min(3, Math.floor(skill / 12))
     this.hit(m, damage + aim + bonus, null, k)
   }
-  melee(m) {
+  meleeWall(yaw) {
+    const [dx, dz] = dir(yaw)
+    let { x, z } = this.s
+    for (let i = 0; i < this.weaponRange; i++) {
+      // Match the corner rule for melee. Closed doors stop reach before stone.
+      if (!this.clear(x, z, dx, dz)) return !this.tile(x + dx, z) || !this.tile(x, z + dz)
+      x += dx
+      z += dz
+      if (!this.walk(x, z)) return !this.tile(x, z)
+    }
+    return false
+  }
+  melee(m, yaw) {
     const s = this.s,
       k = this.weapon
-    this.event('swing', { kind: k })
+    this.event('swing', { kind: k, wall: !m && this.meleeWall(yaw) })
     if (!m) return
     const skill = s.practice[k] || 0
     s.practice[k] = skill + 1
@@ -877,7 +889,17 @@ export class Game {
         if (k === 'ice' || k === 'shard') m.frozen = Math.max(m.frozen || 0, k === 'ice' ? 3 : 5)
         let base = action === 'zap' ? power : { ice: 3, fireball: 10, bolt: 6, lance: 5, siphon: 4 }[k]
         if (k === 'bell' && ['bones', 'wraith'].includes(m.kind)) base *= 2
-        const damage = base + bonus
+        let damage = base + bonus
+        // Only consecutive offensive casts against an alert King are resisted.
+        // Store the turn on the King so a reload or a cancelled cast can't clear it.
+        if (m.kind === 'king' && action === 'cast' && !m.stunned) {
+          if (m.guardedSpell === k && m.guardTurn === s.turn) {
+            damage = Math.ceil(damage / 2)
+            this.say('The crown resists ' + name + ' · Switch attacks')
+          }
+          m.guardedSpell = k
+          m.guardTurn = s.turn + 1
+        }
         if (k === 'siphon') s.hp = Math.min(s.max, s.hp + Math.min(5, Math.ceil(Math.min(damage, m.hp) / 2)))
         const splash = (k === 'fireball' || k === 'storm') && m !== targets[0]
         this.hit(m, splash ? Math.floor(damage / 2) : damage, k)
@@ -1164,7 +1186,7 @@ export class Game {
     if (n) m.retaliateUntil = s.turn + 6
     return n > 0
   }
-  tick() {
+  tick(rolling = false) {
     const s = this.s
     s.turn++
     s.hunger = Math.max(0, s.hunger - 1)
@@ -1202,20 +1224,20 @@ export class Game {
       if (!m.alert && range > 1) this.event('greet', { m })
       m.alert = true
       m.energy += foes[m.kind][3] * (s.effects.haste ? 0.5 : 1) * (this.load > this.capacity ? 1.5 : 1)
-      if (m.kind === 'king' && kingTurn(this, m)) {
+      if (m.kind === 'king' && kingTurn(this, m, range)) {
         if (s.end) return
         continue
       }
       // Telegraph for one whole player action. Fast and burdened turns
-      // cannot both prime and fire, and a sidestep always beats the shot.
+      // cannot both prime and fire. A roll ducks under the incoming shot.
       const volley = volleys[m.kind]
       if (m.aim) {
         const aim = m.aim
         delete m.aim
         m.ready = s.turn + 5
         m.energy = Math.max(0, m.energy - 12)
-        this.event('attack', { m, aim })
-        if (distance(s, aim) === 0 && this.sight(m, s)) {
+        this.event('attack', { m, aim, rolling })
+        if (!rolling && distance(s, aim) === 0 && this.sight(m, s)) {
           const damage = 4 + Math.floor(this.threat / 2) - Math.floor(this.armor / 2)
           const landed = this.enemyHit(m, Math.max(1, damage), volley[0])
           if (s.end) return
@@ -1283,18 +1305,33 @@ export class Game {
     else this.hurt(4 + s.depth, 'Spike trap')
     return true
   }
+  moveDirection(yaw) {
+    const s = this.s
+    let [dx, dz] = dir(yaw)
+    // A free-look heading can fall between grid directions in a narrow hall.
+    if (dx && dz) {
+      const across = this.tile(s.x + dx, s.z),
+        forward = this.tile(s.x, s.z + dz)
+      if (across && !forward) dz = 0
+      if (forward && !across) dx = 0
+    }
+    return [dx, dz]
+  }
   dodge(yaw) {
     if (this.dodgeWait) {
       this.say('Dodge ready in ' + this.dodgeWait + (this.dodgeWait === 1 ? ' turn' : ' turns'))
       return false
     }
     const s = this.s,
-      [dx, dz] = dir(yaw)
+      [dx, dz] = this.moveDirection(yaw)
     const from = { x: s.x, z: s.z }
+    // Trace each edge, but only advance the hero onto legal landing tiles.
+    let { x, z } = from
     for (let i = 0; i < (s.role === 'Ranger' ? 3 : 2); i++) {
-      const x = s.x + dx,
-        z = s.z + dz
-      if (!this.clear(s.x, s.z, dx, dz) || !this.walk(x, z) || this.mob(x, z)) break
+      if (!this.clear(x, z, dx, dz) || !this.walk(x + dx, z + dz)) break
+      x += dx
+      z += dz
+      if (this.mob(x, z)) continue
       if (this.movePlayer(x, z)) break
     }
     if (!distance(s, from)) {
@@ -1311,14 +1348,7 @@ export class Game {
     if (s.end) return []
     let spent = false
     if (type === 'step') {
-      let [dx, dz] = dir(arg)
-      // A free-look heading can fall between grid directions in a narrow hall.
-      if (dx && dz) {
-        const across = this.tile(s.x + dx, s.z),
-          forward = this.tile(s.x, s.z + dz)
-        if (across && !forward) dz = 0
-        if (forward && !across) dx = 0
-      }
+      const [dx, dz] = this.moveDirection(arg)
       const x = s.x + dx,
         z = s.z + dz,
         m = this.mob(x, z)
@@ -1333,7 +1363,7 @@ export class Game {
     }
     if (type === 'dodge') spent = this.dodge(arg ?? yaw)
     if (type === 'swing') {
-      this.strike(this.target(yaw, this.weaponRange))
+      this.strike(this.target(yaw, this.weaponRange), yaw)
       spent = true
     }
     if (type === 'wait') spent = true
@@ -1390,7 +1420,7 @@ export class Game {
         if (spent) this.event('pickup')
       }
     }
-    if (spent && !s.end) this.tick()
+    if (spent && !s.end) this.tick(type === 'dodge')
     else if (spent && (s.end === 'dead' || s.bossPractice)) s.turn++
     return this.events
   }

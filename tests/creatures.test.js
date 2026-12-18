@@ -1,8 +1,66 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Game, foes, difficulties, key, monsterHealth } from '../src/game.js'
+import { Game, foes, difficulties, key, monsterHealth, populations } from '../src/game.js'
 import { model } from '../src/models.js'
+import { earlyModel } from '../src/earlyCreatures.js'
+import { floorGap } from '../src/heroMotion.js'
 import { rig, pose } from '../src/motion.js'
+
+const earlyKinds = new Set(populations.slice(0, 4).flat())
+test('The first four floors keep their early forms until the crown return, including across saves', () => {
+  for (const difficulty of Object.keys(difficulties)) {
+    const g = new Game(12, 'Warden', 'Aldric', difficulty)
+    g.enter(5)
+    for (const kind of earlyKinds) assert.equal(earlyModel(g, kind), undefined)
+    for (const returning of [false, true]) {
+      if (returning) g.s.pack.push({ kind: 'crown' })
+      for (let depth = 4; depth >= 1; depth--) {
+        g.enter(depth, true)
+        const replay = new Game(12)
+        replay.restore(structuredClone(g.s))
+        for (const kind of populations[depth - 1]) {
+          assert.equal(!!earlyModel(g, kind), !returning, kind)
+          assert.equal(earlyModel(replay, kind), earlyModel(g, kind))
+        }
+        for (const m of g.f.mobs)
+          assert.equal(m.max, monsterHealth(m.kind, g.threat, difficulties[difficulty]))
+      }
+    }
+  }
+})
+test('Every early creature has distinct geometry and an animated combat rig', () => {
+  const g = new Game(12)
+  for (const kind of earlyKinds) {
+    const body = earlyModel(g, kind)(undefined, kind).clone()
+    const actor = { kind, body, ...rig(body, 2) }
+    const late = model(kind)
+    assert.notDeepEqual(
+      body.geometry.attributes.position.array,
+      late.geometry.attributes.position.array,
+      kind
+    )
+    assert.notDeepEqual(
+      actor.parts.head.geometry.attributes.position.array,
+      late.getObjectByName('head').geometry.attributes.position.array,
+      kind
+    )
+    for (let i = 0; i < 90; i++) {
+      pose(actor, i / 10)
+      if (actor.parts.leg1 || actor.parts['leg1:0']) assert.ok(Math.abs(floorGap(body)) < 0.025, kind)
+    }
+    actor.strike = 10
+    for (const [t, walk, death] of [
+      [9, 1, 0],
+      [10.17, 0, 0],
+      [11, 0, 0.54],
+      [12, 0, 1],
+    ]) {
+      pose(actor, t, walk, death)
+      body.updateMatrixWorld()
+      body.traverse((part) => assert.ok(part.matrixWorld.elements.every(Number.isFinite), kind))
+    }
+  }
+})
 
 test('Difficulty adds enemies and health while keeping layout, loot and boss count stable', () => {
   for (let seed = 1; seed <= 12; seed++) {

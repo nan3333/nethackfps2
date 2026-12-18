@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Game, volleys } from '../src/game.js'
+import { Game, key, volleys } from '../src/game.js'
 
-function ambush(kind = 'bones') {
-  const g = new Game(12)
+function ambush(kind = 'bones', role = 'Warden') {
+  const g = new Game(12, role)
   g.enter(2)
   g.f.mobs = [{ x: 14, z: 21, kind, energy: 0, hp: 30, max: 30 }]
   return g
@@ -28,6 +28,50 @@ test('A ranged attack always gives a full action to move, even when burdened', (
     assert(!g.f.mobs[0].aim)
     assert(!g.act('wait').some((e) => e.type === 'aim'))
   }
+})
+test('A forward roll in a one-tile hall ducks every volley, even when passing the caster', () => {
+  for (const kind in volleys) {
+    for (const role of ['Warden', 'Ranger']) {
+      const g = ambush(kind, role)
+      const caster = g.f.mobs[0]
+      for (let z = 20; z <= 23; z++) {
+        delete g.f.tiles[key(13, z)]
+        delete g.f.tiles[key(15, z)]
+      }
+      g.act('wait')
+      assert.deepEqual(caster.aim, { x: 14, z: 23 })
+      const events = g.act('dodge', role === 'Ranger' ? Math.PI / 6 : 0)
+      assert(events.some((e) => e.type === 'attack' && e.rolling && e.aim.z === 23))
+      assert.equal(g.s.x, 14)
+      assert.equal(g.s.z, role === 'Ranger' ? 20 : 22)
+      assert.equal(caster.z, 21)
+      assert.equal(caster.aim, undefined)
+      assert.equal(g.s.hp, g.s.max)
+      assert.equal(g.s.mp, g.s.mana)
+      assert.equal(g.s.effects.poison, undefined)
+      assert.equal(g.dodgeWait, 4)
+    }
+  }
+})
+test('A roll crosses an adjacent enemy only with a clear landing and still triggers landing traps', () => {
+  const g = ambush()
+  const guard = g.f.mobs[0]
+  guard.z = 22
+  guard.frozen = 2
+  g.f.tiles[key(14, 21)] = '+'
+  g.act('dodge', 0)
+  assert.equal(g.s.turn, 0)
+  assert.equal(g.s.z, 23)
+  assert.equal(g.dodgeWait, 0)
+  g.f.tiles[key(14, 21)] = '.'
+  g.f.objects.push({ kind: 'trap', x: 14, z: 21, hidden: true })
+  g.act('dodge', 0)
+  assert.equal(g.s.z, 21)
+  assert.equal(g.s.hp, g.s.max - 6)
+  assert.equal(guard.z, 22)
+  assert.equal(guard.hp, guard.max)
+  assert.equal(g.s.turn, 1)
+  assert.equal(g.dodgeWait, 4)
 })
 test('Freezing, killing or leaving a floor cancels a marked tile', () => {
   const g = ambush('furnace')

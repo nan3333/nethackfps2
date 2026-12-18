@@ -1,13 +1,92 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Game } from '../src/game.js'
-import { movementCues, positions, hearing } from '../src/soundscape.js'
+import { Game, populations } from '../src/game.js'
+import { strides } from '../src/recordings.js'
+import { idleCue, movementCues, positions, hearing, houndWarning } from '../src/soundscape.js'
 
 function encounter() {
   const g = new Game(23)
   g.f.mobs = [{ kind: 'goblin', x: 14, z: 20, energy: 0, hp: 12, alert: true }]
   return g
 }
+
+test('Each early enemy has a gait and switches voices with its crowned return model', () => {
+  const g = encounter()
+  const view = { yaw: 0, orbit: { angle: 0 } }
+  const m = g.f.mobs[0]
+  for (const kind of new Set(populations.slice(0, 4).flat())) {
+    m.kind = kind
+    assert.ok(strides[kind], kind)
+    assert.equal(hearing(g, view, m).early, true, kind)
+    g.s.pack.push({ kind: 'crown' })
+    assert.equal(hearing(g, view, m).early, false, kind)
+    g.s.pack.pop()
+  }
+})
+
+test('An unseen creature carries around an open bend but is muffled behind a door', () => {
+  const g = encounter()
+  const m = g.f.mobs[0]
+  Object.assign(g.s, { x: 0, z: 0 })
+  g.f.tiles = { '0,0': '.', '0,1': '.', '0,2': '.', '1,2': '.', '2,2': '.', '3,2': '.' }
+  Object.assign(m, { x: 3, z: 2 })
+  const before = positions(g)
+  m.x--
+  assert.equal(idleCue(g).blocked, true)
+  assert.equal(idleCue(g).corner, true)
+  assert.equal(movementCues(g, before, [], 0)[0].corner, true)
+  g.f.tiles['0,2'] = '+'
+  assert.equal(idleCue(g).corner, false)
+  assert.equal(movementCues(g, before, [], 0)[0].corner, false)
+  delete g.f.tiles['0,2']
+  assert.equal(idleCue(g).corner, false)
+})
+
+test('Idle calls favor a nearby bend, rotate speakers and skip frozen or aiming enemies', () => {
+  const g = encounter()
+  const hidden = g.f.mobs[0]
+  Object.assign(g.s, { x: 0, z: 0 })
+  Object.assign(hidden, { x: 1, z: 2 })
+  g.f.tiles = { '0,0': '.', '0,1': '.', '0,2': '.', '1,2': '.' }
+  const visible = { kind: 'bat', x: 0, z: 1, hp: 3 }
+  g.f.mobs.push(visible)
+  const state = JSON.stringify(g.s)
+  assert.equal(idleCue(g).m, hidden)
+  assert.equal(idleCue(g, hidden).m, visible)
+  assert.equal(JSON.stringify(g.s), state)
+  hidden.frozen = 2
+  visible.aim = { x: 0, z: 0 }
+  assert.equal(idleCue(g), undefined)
+})
+
+test('The active hound warns once when a visible enemy gets close, then rearms after danger passes', () => {
+  const g = encounter()
+  const check = houndWarning()
+  const pet = { kind: 'hound', x: 14, z: 22, mode: 'defensive' }
+  assert.equal(check(g, 0), undefined)
+  g.s.pet = pet
+  g.f.tiles['14,21'] = '+'
+  assert.equal(check(g, 10), undefined)
+  g.s.turn++
+  g.f.tiles['14,21'] = '.'
+  const state = JSON.stringify(g.s)
+  assert.deepEqual(check(g, 100), { type: 'growl', m: pet })
+  assert.equal(check(g, 150), undefined)
+  assert.equal(JSON.stringify(g.s), state)
+  g.s.turn++
+  assert.equal(check(g, 1100), undefined)
+  g.s.turn++
+  g.f.mobs[0].z = 17
+  assert.equal(check(g, 1600), undefined)
+  g.s.turn++
+  g.f.mobs[0].z = 21
+  assert.equal(check(g, 2100), undefined)
+  assert.deepEqual(check(g, 3700), { type: 'growl', m: pet })
+  g.s.turn++
+  assert.equal(check(g, 15000), undefined)
+  g.act('hound', 'carry')
+  assert.equal(check(g, 20000), undefined)
+})
 
 test('A pursuing creature makes one movement cue per moving turn, and attacks in place are silent underfoot', () => {
   const g = encounter()

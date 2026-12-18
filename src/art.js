@@ -189,7 +189,15 @@ const fragment = `
   vec3 base=albedo*tint;
   float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005838))));
   #ifdef ACTOR
-    if(decay>0. && grain<decay)discard;
+    float cinder=0.;
+    if(decay>0.){
+      // Scorch in small world-space patches. Dither only the glowing edge.
+      vec3 cell=floor(pos*19.);
+      float ash=fract(dot(fract(cell*.1031),vec3(37.13,17.37,53.71)));
+      float remaining=.68*ash+.16*grain+.16*clamp(pos.y/1.7,0.,1.)-decay;
+      if(remaining<0.)discard;
+      cinder=(1.-smoothstep(.0,.14,remaining))*smoothstep(.0,.15,decay);
+    }
   #endif
   vec2 room=pos.xz+n.xz*.62;
   vec3 light=ambient*(.78+.32*n.y);
@@ -270,6 +278,9 @@ const fragment = `
       col+=vec3(.36,.16,.04)*pow(1.-abs(dot(v,n)),3.);
     #endif
     if(max(max(tint.r,tint.g),tint.b)>1.01)col=max(col,base*.88);
+    #ifdef ACTOR
+      if(decay>0.)col=mix(col*(1.-decay*.86),vec3(1.36,.34,.046),cinder);
+    #endif
     // Slow, uneven banks of mist drift along the floor in world space.
     float fog=smoothstep(3.3,17.6,d);
     float drift=sin(pos.x*.82+pos.z*.37+time*.23)*sin(pos.z*.69-pos.x*.28-time*.16);
@@ -451,7 +462,7 @@ export class Batch {
     ])
       this.push(p.set(...v), n, u, t, k, col)
   }
-  mesh(mat) {
+  geometry() {
     const g = new T.BufferGeometry()
     for (const [k, v] of Object.entries({
       position: this.pos,
@@ -460,6 +471,9 @@ export class Batch {
       shade: this.shade,
     }))
       g.setAttribute(k, new T.Float32BufferAttribute(v, k === 'uv' ? 2 : 3))
-    return new T.Mesh(g, mat)
+    return g
+  }
+  mesh(mat) {
+    return new T.Mesh(this.geometry(), mat)
   }
 }

@@ -1,6 +1,6 @@
 # NetHack FPS II · The Hollow Crown
 
-**[Play in your browser](https://nan3333.github.io/nethackfps2/)** · [Download v1.2.0 for offline play](https://github.com/nan3333/nethackfps2/releases/download/v1.2.0/NetHack-FPS-II-v1.2.0.html) · [Playtester changelog](CHANGELOG.md)
+**[Play in your browser](https://nan3333.github.io/nethackfps2/)** · [Download v1.5.1 for offline play](https://github.com/nan3333/nethackfps2/releases/download/v1.5.1/NetHack-FPS-II-v1.5.1.html) · [Playtester changelog](CHANGELOG.md)
 
 A browser-based roguelike with first- and third-person views built with Three.js and Web Audio. It follows [the original experiment](https://github.com/nan3333/nethackfps). The rules are an original implementation inspired by [NetHack's turn economy](https://github.com/NetHack/NetHack/blob/NetHack-5.0/src/allmain.c) and [Guidebook](https://github.com/NetHack/NetHack/blob/NetHack-5.0/doc/Guidebook.mn). This project is independent of the NetHack team and implements a subset of those concepts. It runs entirely in the browser.
 
@@ -20,6 +20,8 @@ Open **play/NetHack FPS II.html** in a modern browser with WebGL 2. Double-click
 
 For live source changes, run `npm run dev` and open the local URL it prints. The files in **dist/** require an HTTP server. Use `npm run preview` to serve them after a build.
 
+The title screen fades to a different enemy and floor every 15 seconds. All nine enemies from the first four floors appear once in random order before the next shuffle. Move the pointer across the creature to shift the camera.
+
 The title screen offers **Start playing** for a Warden run or **Choose character** to name a Warden, Hexblade, Ranger or Reaver and enter an optional numeric seed. With an existing save, **Continue** resumes the run and **New descent** opens character creation. Use the arrows around the class name or the left and right arrow keys to preview each class with its starting gear and stats. A new game opens with **The Buried Bells**, a short illustrated scroll explaining your mission. **Enter the Undercroft** begins the run and replaces any previous save. **Continue** skips the scroll. Press **P** in the dungeon to return to the title screen.
 
 **Difficulty** is set in character creation. Start playing defaults to Normal. Continue keeps the saved difficulty. Saves from before the difficulty selector are labeled Classic. Their descent has fixed populations, and they get Normal-strength defenders on the return climb without extra patrols.
@@ -32,13 +34,17 @@ The title screen offers **Start playing** for a Warden run or **Choose character
 
 New enemies get 1 extra HP on depth 1, then 2 more per floor, with an additional point on entering the Black Forge and the Cinder Pits. The difficulty multiplier applies after these bonuses. Patrols and returning enemies follow the same curve. Already generated monsters keep their saved health.
 
+The nine enemy types on depths 1–4 appear in their ordinary forms on the descent. Look for the Ember newt’s spotted, rust-colored back and amber eyes. From depth 5 onward, and on the climb home with the crown, these enemies take on more menacing forms. Backtracking before you take the crown keeps the ordinary forms on the first four floors.
+
 On the descent, each floor tracks the turns you spend there, including return visits. A patrol check can send one enemy from an unoccupied tile four to seven squares away, out of sight and connected by an open route. When there's no suitable spot, the check is skipped. The first seven floors share the same layout and loot across difficulty levels for a given seed. Older runs that already generated the throne room keep it on depth 8. Other runs use the new route for their saved difficulty.
 
 **High scores** lists the ten best finished runs in this browser. Earn 100 points per floor reached, 125 per character level gained, 40 per kill, one per gold held and 5,000 for returning the crown. Fewer turns win a tie.
 
 **The descent.** Defeat the Cinder King on the final floor. The character selector and opening scroll show the Crown depth. Guards watch the exits from depth 4 until the final floor. The automap remembers visited tiles and opened doors. The journal records your seed and recent events.
 
-**The Cinder King.** The King fights alone in an 11 × 11 throne room with four pillars. Each warning gives you one action. Step off the marked tile for Cinderfall or jump in place over Ash tide. The King recovers for two turns after Cinderfall and one after Ash tide. Sidestep the gold line of Royal Charge to send him crashing into a wall or pillar for a two-turn stun. At half health he casts more often. Hit him to break Soul tithe and stagger him for two turns before it drains health and mana. A freeze interrupts one turn, then he resists another freeze until the fourth turn. Look for the golden light of the dropped crown.
+**The Cinder King.** The King fights alone in an 11 × 11 throne room with four pillars. Each warning gives you one action. Step off the marked tile for Cinderfall to earn two free turns. If it hits you at range, the King can wind up Royal Charge on his next turn. Sidestep the gold line to send him crashing into a wall or pillar for a two-turn stun. Jump in place over Ash tide to gain one turn. At half health he casts more often. Hit him to break Soul tithe and stagger him for two turns before it drains health and mana.
+
+The crown halves damage from the same spell on consecutive turns. Change attacks or spend a turn moving to restore full damage. While the King is stunned, repeated spells deal full damage. A freeze interrupts one turn, then he resists another freeze until the fourth turn. Look for the golden light of the dropped crown.
 
 **Boss practice.** From the title screen, open **Choose character** or **New descent**. Select your class, difficulty and optional seed, then choose **Boss practice**. Start four tiles from the King at level 6, 7 or 8 depending on difficulty, with +2 starting gear and all spells learned. The exits are sealed. Claim the crown to finish. Press **P** and choose **Restart duel** to repeat the same fight. Practice leaves your saved descent and scores untouched. The title screen's **Changelog** also works offline.
 
@@ -78,7 +84,7 @@ On the descent, each floor tracks the turns you spend there, including return vi
 
 **Status effects.** Red edges warn at 30% health or less and pulse faster at 15%. Green edges indicate active poison damage. The label above the health bar shows turns remaining. With reduced motion enabled, the warnings stay steady and head bob defaults to off.
 
-**Listening in the dark.** Stereo headphones help you locate creatures beside and behind you. Turn to follow the sound. Armor clanks, spiders skitter, bats beat their wings and the ash hound pads along with a faint collar chime. Walls and shut doors muffle movement and calls. When a group advances, the mix favors nearby threats and enemies approaching from behind. Movement sounds follow turns. The wind, torch crackle and distant sounds of each floor continue while you stand still.
+**Listening in the dark.** Stereo headphones help you locate creatures beside and behind you. Turn to follow the sound. Armor clanks, spiders skitter and bats beat their wings. Your ash hound growls when it spots an enemy within four tiles. Walls and shut doors muffle movement and calls. When a group advances, the mix favors nearby threats and enemies approaching from behind. Movement sounds follow turns. The wind, torch crackle and distant sounds of each floor continue while you stand still.
 
 **Sound settings.** Choose **Sound** from the title screen or press **P** and choose **Sound** during a run. Adjust the master volume or use the nine individual sliders. **Music** controls the original score independently of **Ambience**. Each environment has its own instruments and melody, and tracks crossfade on the way between floors. Try lowering **Your steps** and **Ambience** to hear **Creature steps** more clearly. Each play button previews a category without spending a turn. **Mute all** keeps your mix, and **Reset** restores all sliders to 100%. Levels and mute are saved in this browser across runs.
 
@@ -88,9 +94,9 @@ On the descent, each floor tracks the turns you spend there, including return vi
 
 **Travel.** Lanterns mark shafts with wooden or rope ladders. Stand on the opening or face it from the next tile and press **E**. The entire climb takes one turn.
 
-**Dodge.** Press a movement key and Space together to move up to two tiles in a single turn, or three as a Ranger. The four pips below your health refill over four turns. Enemies, walls and closed doors block your path. Crossing a trap triggers it and stops you. A blocked dodge costs nothing. On touchscreens, use the bottom row of arrows to dodge left, back or right.
+**Dodge.** Press a movement key and Space together to roll up to two tiles in a single turn, or three as a Ranger. You can roll through enemies if there's an open tile beyond them within range. Walls and closed doors block your path. Stepping on a trap triggers it and stops you. A blocked dodge costs nothing. The four pips below your health refill over four turns. On touchscreens, use the bottom row of arrows to dodge left, forward, back or right.
 
-**Incoming shots.** Salt revenants, forge automatons, rime moths and ash oracles can mark your tile. A glow and a warning signal that the shot arrives on the next turn. Move to a different tile, kill the foe or freeze it to interrupt. A jump in place leaves you exposed. Looking around or changing hotbar assignments is free.
+**Incoming shots.** Salt revenants, forge automatons, rime moths and ash oracles can mark your tile. A glow and a warning signal that the shot arrives on the next turn. In a narrow hallway, face the shooter and press **W + Space** (⇡ on touchscreens) to roll forward under the shot. You can also move off the marked tile, kill the foe or freeze it. A jump in place leaves you exposed. Looking around or changing hotbar assignments is free.
 
 **Learning spells.** Each newly generated floor has one codex in a room or a chest. Traders often stock a different one. Select **Read** in the backpack to learn the spell, gain two maximum mana and refill your mana. Watch the pages turn and the spell’s glowing symbol lift from the book. Reading takes one turn. Spare copies can be sold. Drag a learned spell onto any of slots 2 through 0. The Polar lens reduces all spell costs by one.
 
@@ -174,11 +180,12 @@ Each newly generated depth has four signature finds. Three appear in rooms or ch
 | `npm run build` | Static site in `dist/` with relative URLs |
 | `npm run preview` | Preview the static build |
 | `npm run standalone` | Single offline HTML file in `play/` |
-| `npm run smoke` | Rebuilds both versions and tests them in headless Edge. Saves screenshots including a twelve-floor comparison in `test-output/depths.jpg`, plus rendered `sound-check.wav`, `creature-calls.wav`, stereo `approach.wav` and `dungeon-rooms.wav` previews under `test-output/`. |
+| `npm run smoke` | Rebuilds both versions and tests them in headless Edge. Pointer lock is simulated inside the test page so the desktop cursor stays free. Saves screenshots including a twelve-floor comparison in `test-output/depths.jpg`, plus rendered `sound-check.wav`, `creature-calls.wav`, stereo `approach.wav` and `dungeon-rooms.wav` previews under `test-output/`. |
 
 The campaign simulation knows the map and uses the same action interface as the player. It tests 40 seeds per class. The Ranger favors bows at range and uses lightning at close quarters when mana allows. Its outcomes are useful for regression testing. Human play can differ considerably.
 
 - `src/game.js` contains the serializable rules, procedural floors, visibility and monster decisions.
+- `src/recordings.js`, `src/audio.js` and `src/music.js` load and mix the local [ElevenLabs sound effects and score](docs/audio-production.md). Both editions include the audio and need no API key.
 - `src/view.js` translates events into scene changes and animations. The render loop interpolates movement without advancing turns.
 - `src/art.js`, `src/themes.js`, `src/landmarks.js`, `src/locals.js`, `src/creatures.js`, `src/motion.js`, `src/models.js`, `src/relics.js`, `src/shaft.js`, `src/magic.js`, `src/dungeon.js`, `src/icons.js` and `src/audio.js` generate the textures, meshes, sprites, interface art and sound. The menus use [Jersey 15](https://github.com/scfried/soft-type-jersey), bundled locally under the [SIL Open Font License](public/Jersey-15-LICENSE.txt).
 - `src/main.js`, `src/controls.js`, `src/ui.js` and `src/style.css` handle input, the HUD, menus and browser storage.

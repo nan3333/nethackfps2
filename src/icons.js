@@ -68,9 +68,9 @@ export function icon(k) {
     }
     pixel(15, 9, 3, 10, hi)
     pixel(13, 18, 7, 4, dark)
-    pixel(15, 24, 3, 4, red)
-    pixel(10, 27, 13, 2, red)
-    dot(16, 28, 2, gold)
+    pixel(12, 24, 9, 2, dark)
+    pixel(14, 26, 5, 2, silver)
+    line(20, 8, 24, 14, bronze, 1)
   } else if (k === 'hood') {
     const pine = '#174d3f',
       moss = '#368356',
@@ -270,6 +270,22 @@ export function icon(k) {
     line(9, 3, 26, 11, gold, 3)
     line(3, 16, 20, 24, gold, 4)
     dot(18, 19, 4, red)
+  } else if (k === 'haste') {
+    for (const x of [3, 14]) {
+      line(x, 5, x + 9, 15, '#71d4fc', 5)
+      line(x + 9, 15, x, 24, '#71d4fc', 5)
+      line(x, 5, x + 9, 15, white, 2)
+    }
+  } else if (k === 'guard') {
+    line(5, 8, 15, 24, gold, 5)
+    line(15, 24, 24, 8, gold, 5)
+    line(5, 8, 24, 8, hi, 4)
+    pixel(13, 11, 7, 7, white)
+  } else if (k === 'poison') {
+    dot(15, 14, 11, '#bbee54')
+    pixel(9, 19, 14, 9, '#bbee54')
+    for (const x of [8, 18]) pixel(x, 12, 6, 6, dark)
+    for (const x of [12, 17]) pixel(x, 23, 3, 6, dark)
   } else if (k === 'aegis') {
     for (let i = 0; i < 24; i++) {
       const w = Math.round(i < 4 ? 7 + i : 11 - 0.03 * (i - 4) ** 2)
